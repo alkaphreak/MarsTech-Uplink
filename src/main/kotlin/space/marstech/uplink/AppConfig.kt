@@ -168,7 +168,7 @@ data class AppConfig(
          */
         fun loadWithMeta(file: File): ConfigLoadResult {
             if (!file.exists()) {
-                runCatching {
+                val _ = runCatching {
                     file.parentFile?.mkdirs()
                     file.writeText(DEFAULT_TOML)
                 }
@@ -353,7 +353,7 @@ data class AppConfig(
                 }
             }
 
-            runCatching { file.writeText(result.joinToString("\n") + "\n") }
+            val _ = runCatching { file.writeText(result.joinToString("\n") + "\n") }
         }
     }
 }

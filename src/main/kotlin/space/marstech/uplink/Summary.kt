@@ -128,7 +128,7 @@ private fun RunContext.appendSummaryLog(elapsed: String) {
 
 fun sendNotification(title: String, message: String) {
     if (commandExists("osascript")) {
-        runCatching {
+        val _ = runCatching {
             ProcessBuilder(
                 "osascript", "-e",
                 """display notification "${message.replace("\"", "\\\"")}" with title "${

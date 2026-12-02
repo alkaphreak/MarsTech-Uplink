@@ -110,7 +110,7 @@ private fun RunContext.runCapturedOrThrow(
     val label = threadLabel.get() ?: "main"
     val out = StringBuffer()
     val reader = thread(isDaemon = true, name = "uplink-reader-${cmd.first()}") {
-        runCatching {
+        val _ = runCatching {
             proc.inputStream.bufferedReader().forEachLine { line ->
                 if (lineFilter?.invoke(line) == false) return@forEachLine
                 out.append(line).append('\n')
@@ -137,7 +137,7 @@ private fun RunContext.runCapturedOrThrow(
 private fun Process.killTree() {
     val tree = descendants().toList() + toHandle()
     tree.forEach { it.destroy() }
-    runCatching { CompletableFuture.allOf(*tree.map { it.onExit() }.toTypedArray()).get(30, TimeUnit.SECONDS) }
+    val _ = runCatching { CompletableFuture.allOf(*tree.map { it.onExit() }.toTypedArray()).get(30, TimeUnit.SECONDS) }
     tree.filter { it.isAlive }.forEach { it.destroyForcibly() }
 }
 

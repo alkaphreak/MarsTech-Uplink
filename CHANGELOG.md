@@ -9,6 +9,16 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- Toolchain: Kotlin 2.3.21 -> 2.5.0, JDK 21 -> 25 (pom, CI and release workflows aligned on
+  the GraalVM CE 25 already pinned in `.sdkmanrc`), Maven 3.10.2 pinned in `.sdkmanrc`;
+  building from source or running the fat JAR now needs Java 25+ (MARSTECH-974). The native
+  jobs pin GraalVM CE 25.0.1, the last build for macOS x64, and CI now builds and smoke-tests
+  the native image on Intel and Apple Silicon
+- Best-effort cleanups (`runCatching` on temp files, log writes, process teardown) mark their
+  ignored result explicitly, as the Kotlin 2.5 unused return value checker requires (MARSTECH-974)
+
 ---
 
 ## [1.1.5] — 2026-11-23
