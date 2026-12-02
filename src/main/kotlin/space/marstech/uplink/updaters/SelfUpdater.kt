@@ -113,8 +113,8 @@ fun RunContext.selfUpdate() {
         bufPrint("Restart your terminal for the new version to take effect.")
         summaryUpdated += "marstech-uplink ${Config.UPLINK_VERSION} → $latestVersion"
     } finally {
-        runCatching { tmpZip.delete() }
-        runCatching { tmpDir.deleteRecursively() }
+        val _ = runCatching { tmpZip.delete() }
+        val _ = runCatching { tmpDir.deleteRecursively() }
     }
 }
 

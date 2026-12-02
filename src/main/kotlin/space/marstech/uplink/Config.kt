@@ -83,7 +83,7 @@ object Config {
 
     /** Deletes all but the [keep] most-recently-modified log files in [dir]. */
     private fun rotateLogFiles(dir: File, keep: Int) {
-        runCatching {
+        val _ = runCatching {
             dir.listFiles { f -> f.isFile && f.name.endsWith(".log") }
                 ?.sortedByDescending { it.lastModified() }
                 ?.drop(keep)
@@ -110,7 +110,7 @@ object Config {
         val time = LocalTime.now().format(TIME_FMT)
         val paddedLabel = label.padEnd(LABEL_WIDTH).take(LABEL_WIDTH)
         val cleaned = stripAnsi(message)
-        runCatching {
+        val _ = runCatching {
             synchronized(logWriter) {
                 cleaned.lines().forEach { line ->
                     logWriter.println("[$time] [$paddedLabel] $line")

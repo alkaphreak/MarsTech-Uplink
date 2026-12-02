@@ -12,7 +12,7 @@ compiles a binary native to that machine (Intel or Apple Silicon). `--only selfu
 ## Requirements
 
 - macOS (Apple Silicon or Intel — see [Platform compatibility](#platform-compatibility))
-- Java 21+ only needed to **build** or to run the fat JAR; the native binary has no runtime dependency
+- Java 25+ only needed to **build** or to run the fat JAR; the native binary has no runtime dependency
 - GraalVM JDK with `native-image` for native compilation (SDKMAN: `sdk install java 25.0.1-graalce`)
 - Maven 3.9+ for building
 
@@ -84,7 +84,7 @@ Preferred automated flow (SDKMAN bootstrap + build + install + smoke test):
 - The `build-install.sh` script always compiles a binary native to the machine it runs on.
 - Each release attaches `marstech-uplink-osx-x86_64.zip`, `marstech-uplink-osx-aarch_64.zip` (the names `selfUpdate()` downloads) and `marstech-uplink.jar`.
 - On Apple Silicon, always prefer a native `aarch64` build for best performance.
-- The fat JAR (`target/marstech-uplink.jar`, from `mvn package`) runs on any platform with Java 21+, but the tool itself only orchestrates macOS-specific commands.
+- The fat JAR (`target/marstech-uplink.jar`, from `mvn package`) runs on any platform with Java 25+, but the tool itself only orchestrates macOS-specific commands.
 
 ## Project structure
 
