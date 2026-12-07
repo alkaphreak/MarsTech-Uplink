@@ -179,7 +179,22 @@ in favor of the default and reported with its line number at startup and in the 
 Excluded casks that are outdated are listed under `Skipped:` in the summary; upgrade them by
 hand with `brew upgrade --cask <name>`.
 
+
 Changes take effect immediately on the next run — no restart needed.
+
+## Summary warnings
+
+The final summary lists every warning of the run on its `Warnings:` line. Besides each tool's
+own failures, two warnings point at a run that needs attention before it breaks:
+
+- **Near timeout**: a command that finishes at 90% of its timeout or later (the brew budget,
+  formulae and casks together, or the built-in limits of omz, mas, softwareupdate and the KeeWeb
+  copy; timeouts under a minute are not checked), e.g.
+  `'brew upgrade (formulae + casks)' took 235m 48s of its 240m 0s timeout (98%)`. One more slow
+  run and it is killed: raise the limit or look at what slowed it down.
+- **pipx**: `pipx upgrade-all failed: <packages> (<first error line>)`, or the invalid interpreter
+  line or traceback exception pipx printed; a bare `pipx upgrade-all failed` means the output
+  matched none of them, read the log.
 
 ## Log file
 

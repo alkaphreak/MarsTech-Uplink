@@ -14,6 +14,8 @@ class RunContext(
     val onlyTool: String? = null,
     /** Runs external commands; `null` = real processes. Tests inject a fake (see [ProcessRunner]). */
     val processRunner: ProcessRunner? = null,
+    /** Monotonic clock in nanoseconds for timeout checks; tests inject a fake to simulate long runs. */
+    val nanoClock: () -> Long = System::nanoTime,
 ) {
     // Summary state — thread-safe collections for parallel producers
     val summaryUpdated  = CopyOnWriteArrayList<String>()
