@@ -58,9 +58,9 @@ class ProcessRunnerTest {
 
     @Test
     fun `pipxUpdate failure is a summary warning`() {
-        val (ctx, fake) = ctx("pipx", responses = listOf(listOf("pipx") to ProcessResult(1, "boom\n")))
+        val (ctx, fake) = ctx("pipx", responses = listOf(listOf("env", "PYTHONUNBUFFERED=1", "pipx") to ProcessResult(1, "boom\n")))
         ctx.pipxUpdate()
-        assertTrue(listOf("pipx", "upgrade-all") in fake.calls)
+        assertTrue(listOf("env", "PYTHONUNBUFFERED=1", "pipx", "upgrade-all") in fake.calls)
         assertTrue(ctx.summaryWarnings.contains("pipx upgrade-all failed"))
         assertFalse(ctx.summaryUpdated.contains("pipx"))
     }

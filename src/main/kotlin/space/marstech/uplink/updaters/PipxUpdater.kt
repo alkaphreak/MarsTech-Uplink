@@ -20,7 +20,8 @@ fun RunContext.pipxUpdate() {
         return
     }
 
-    val result = runCaptured("pipx", "upgrade-all", stream = true)
+    // Unbuffered: without a TTY pipx's stdout is block-buffered and its success messages would land after stderr's errors
+    val result = runCaptured("env", "PYTHONUNBUFFERED=1", "pipx", "upgrade-all", stream = true)
     bufPrint(result.output.trimEnd('\n'), log = false)
     if (result.exitCode != 0) {
         val warning = "pipx upgrade-all failed" + (parsePipxUpgradeFailure(result.output)?.let { ": $it" } ?: "")
@@ -44,8 +45,9 @@ internal fun parsePipxUpgradeFailure(output: String): String? {
     val marker = "The following package(s) failed to upgrade:"
     val closing = lines.indexOfFirst { it.contains(marker) }
     if (closing < 0) return lines.firstOrNull { it.contains("invalid python interpreter") } ?: tracebackException(lines)
-    // Lines after the closing one are the rest of a wrapped package list (pipx prints nothing after it)
-    val packages = (listOf(lines[closing].substringAfter(marker)) + lines.drop(closing + 1).takeWhile { it.isNotEmpty() })
+    // A wrapped package list continues on lines made only of package-name characters and commas; anything
+    // else after the closing line is buffered stdout (success messages, wrapped paths) flushed late
+    val packages = (listOf(lines[closing].substringAfter(marker)) + lines.drop(closing + 1).takeWhile { PIPX_LIST_PART.matches(it) })
         .joinToString("").split(',').map { it.trim() }.filter { it.isNotEmpty() }
     if (packages.isEmpty()) return null
     var inSuccess = false
@@ -65,6 +67,9 @@ private fun tracebackException(lines: List<String>): String? {
     if (start < 0) return null
     return lines.drop(start + 1).lastOrNull { Regex("""^[A-Za-z_][\w.]*(Error|Exception)\b.*""").matches(it) }
 }
+
+/** A line of a wrapped "failed to upgrade" package list: PEP 508 name characters and commas. */
+private val PIPX_LIST_PART = Regex("""[A-Za-z0-9._,-]+""")
 
 /** Progress and pin lines of `pipx upgrade-all` that never explain a failure. */
 private val PIPX_NON_ERROR = listOf(

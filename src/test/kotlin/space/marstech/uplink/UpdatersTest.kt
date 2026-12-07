@@ -255,6 +255,21 @@ class UpdatersTest {
     }
 
     @Test
+    fun `parsePipxUpgradeFailure ignores stdout messages flushed after the closing line`() {
+        // stdout is block-buffered without a TTY: the success messages can land after stderr's closing line
+        val output = "fastapi: dependency resolution failed\n" +
+            "The following package(s) failed to upgrade: fastapi\n" +
+            "upgraded package black from 24.1.0 to 24.2.0 (location:\n" +
+            "/Users/u/.local/pipx/venvs/black)\n"
+        assertEquals("fastapi (fastapi: dependency resolution failed)", parsePipxUpgradeFailure(output))
+        // A late wrapped path, no space in it, is not a package name either
+        assertEquals(
+            "fastapi",
+            parsePipxUpgradeFailure("The following package(s) failed to upgrade: fastapi\n/Users/u/.local/pipx/venvs/black)\n"),
+        )
+    }
+
+    @Test
     fun `parsePipxUpgradeFailure falls back to pipx 1_19's invalid interpreter line`() {
         val output = "Not upgrading \u001B[1;31mfastapi\u001B[0m. It has an invalid python interpreter " +
             "/usr/local/opt/python@3.12/bin/python3.12.\n"
@@ -280,7 +295,7 @@ class UpdatersTest {
 
     @Test
     fun `pipxUpdate puts the failure cause in the summary warning (MARSTECH-989)`() {
-        val ctx = RunContext(processRunner = FakeProcessRunner(responses = listOf(listOf("pipx") to ProcessResult(1, pipxFailure18))))
+        val ctx = RunContext(processRunner = FakeProcessRunner(responses = listOf(listOf("env", "PYTHONUNBUFFERED=1", "pipx") to ProcessResult(1, pipxFailure18))))
         ctx.toolsPresent = mapOf("pipx" to true)
         ctx.pipxUpdate()
         assertEquals(
@@ -292,7 +307,7 @@ class UpdatersTest {
 
     @Test
     fun `pipxUpdate keeps the plain warning when the output is unknown`() {
-        val ctx = RunContext(processRunner = FakeProcessRunner(responses = listOf(listOf("pipx") to ProcessResult(1, "boom\n"))))
+        val ctx = RunContext(processRunner = FakeProcessRunner(responses = listOf(listOf("env", "PYTHONUNBUFFERED=1", "pipx") to ProcessResult(1, "boom\n"))))
         ctx.toolsPresent = mapOf("pipx" to true)
         ctx.pipxUpdate()
         assertEquals(listOf("pipx upgrade-all failed"), ctx.summaryWarnings.toList())
