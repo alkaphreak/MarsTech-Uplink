@@ -1,5 +1,7 @@
 package space.marstech.uplink
 
+import space.marstech.uplink.Colors.RESET
+import space.marstech.uplink.Colors.YELLOW
 import java.io.File
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
@@ -72,6 +74,7 @@ data class ProcessResult(val exitCode: Int, val output: String)
  * @param stream if true, writes each output line to the log file as it arrives (see [RunContext.logImmediate]);
  *   the caller must then not log [ProcessResult.output] again.
  * @param lineFilter if set, lines it rejects are left out of both the log and [ProcessResult.output].
+ * @param checkNearTimeout false when the caller checks a budget shared by several commands itself (brew).
  */
 fun RunContext.runCaptured(
     vararg cmd: String,
@@ -79,13 +82,39 @@ fun RunContext.runCaptured(
     timeoutSeconds: Long? = null,
     stream: Boolean = false,
     lineFilter: ((String) -> Boolean)? = null,
+    checkNearTimeout: Boolean = true,
 ): ProcessResult =
-    runCatching { runCapturedOrThrow(cmd, workDir, timeoutSeconds, stream, lineFilter) }.getOrElse { e ->
+    runCatching { runCapturedOrThrow(cmd, workDir, timeoutSeconds, stream, lineFilter, checkNearTimeout) }.getOrElse { e ->
         // Same wording as runProcess: marstech-uplink-review greps the log for "Warning: Failed to run"
         val msg = "Warning: Failed to run '${cmd.first()}': ${e.message}"
         if (stream) logImmediate(msg)
         ProcessResult(1, "$msg\n")
     }
+
+/** Share of its timeout from which a command that still finished is reported (MARSTECH-989). */
+internal const val NEAR_TIMEOUT_RATIO = 0.9
+
+/** Shorter timeouts (network probes of a few seconds) are not checked: a slow but successful probe is noise. */
+internal const val NEAR_TIMEOUT_MIN_SECONDS = 60L
+
+/**
+ * Summary warning for a command that finished at [NEAR_TIMEOUT_RATIO] of its timeout or later, null otherwise
+ * (no timeout, one under [NEAR_TIMEOUT_MIN_SECONDS], or exit 124: the timeout itself is reported by the caller).
+ * One more slow run and it is killed.
+ */
+internal fun nearTimeoutWarning(label: String, elapsedMs: Long, timeoutSeconds: Long?, exitCode: Int): String? {
+    if (timeoutSeconds == null || timeoutSeconds < NEAR_TIMEOUT_MIN_SECONDS || exitCode == 124) return null
+    val ratio = elapsedMs / (timeoutSeconds * 1_000.0)
+    if (ratio < NEAR_TIMEOUT_RATIO) return null
+    return "'$label' took ${formatElapsed(elapsedMs)} of its ${formatElapsed(timeoutSeconds * 1_000)} timeout " +
+        "(${(ratio * 100).toInt()}%)"
+}
+
+/** The command without a leading `env VAR=value` prefix, cut to its first three words (cask lists can be long). */
+internal fun commandLabel(cmd: List<String>): String {
+    val args = if (cmd.firstOrNull() == "env") cmd.drop(1).dropWhile { '=' in it && !it.startsWith("-") } else cmd
+    return args.take(3).joinToString(" ")
+}
 
 /** Shared core of [runCaptured] and [captureOutput]; throws when the process cannot be started. */
 private fun RunContext.runCapturedOrThrow(
@@ -94,6 +123,28 @@ private fun RunContext.runCapturedOrThrow(
     timeoutSeconds: Long?,
     stream: Boolean,
     lineFilter: ((String) -> Boolean)? = null,
+    checkNearTimeout: Boolean = true,
+): ProcessResult {
+    val startedAt = nanoClock()
+    val result = runCapturedTimed(cmd, workDir, timeoutSeconds, stream, lineFilter)
+    if (checkNearTimeout) warnNearTimeout(commandLabel(cmd.toList()), startedAt, timeoutSeconds, result.exitCode)
+    return result
+}
+
+/** Adds the [nearTimeoutWarning] for a run started at [startedAtNanos] ([RunContext.nanoClock]), if any, to the output and summary. */
+internal fun RunContext.warnNearTimeout(label: String, startedAtNanos: Long, timeoutSeconds: Long?, exitCode: Int) {
+    nearTimeoutWarning(label, (nanoClock() - startedAtNanos) / 1_000_000, timeoutSeconds, exitCode)?.let {
+        bufPrint("${YELLOW}Warning: $it$RESET")
+        summaryWarnings += it
+    }
+}
+
+private fun RunContext.runCapturedTimed(
+    cmd: Array<out String>,
+    workDir: File?,
+    timeoutSeconds: Long?,
+    stream: Boolean,
+    lineFilter: ((String) -> Boolean)?,
 ): ProcessResult {
     processRunner?.let { runner ->
         val result = runner.run(cmd.toList(), workDir, timeoutSeconds).let { r ->

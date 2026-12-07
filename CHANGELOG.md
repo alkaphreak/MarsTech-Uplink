@@ -9,6 +9,15 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Summary warning when a command with a timeout of a minute or more finishes at 90% of it or
+  later, e.g. `'brew upgrade (formulae + casks)' took 235m 48s of its 240m 0s timeout (98%)`: one
+  more slow run and it is killed (MARSTECH-989). brew is checked once on its shared budget; omz,
+  mas, softwareupdate and the KeeWeb copy on their own limits
+- The `pipx upgrade-all failed` warning names the failed packages and the first error line pipx
+  printed, else the invalid interpreter line or the traceback exception (MARSTECH-989)
+
 ### Changed
 
 - Toolchain: Kotlin 2.3.21 -> 2.5.0, JDK 21 -> 25 (pom, CI and release workflows aligned on

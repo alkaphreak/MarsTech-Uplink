@@ -9,6 +9,7 @@ import space.marstech.uplink.RunContext
 import space.marstech.uplink.captureOutput
 import space.marstech.uplink.runCaptured
 import space.marstech.uplink.section
+import space.marstech.uplink.warnNearTimeout
 
 fun RunContext.brewUpdate() {
     section("Homebrew update")
@@ -104,7 +105,7 @@ private fun RunContext.handleBrewUpdateFailure(result: ProcessResult) {
 private fun RunContext.brewUpgrade(cltDedup: (String) -> Boolean): Int {
     val brewConfig = Config.appConfig.brew
     val budgetSeconds = brewConfig.upgradeTimeoutMinutes * 60L
-    val startedAt = System.nanoTime()
+    val startedAt = nanoClock()
 
     val formulaArgs = buildList {
         add("brew"); add("upgrade"); add("--formula")
@@ -112,11 +113,11 @@ private fun RunContext.brewUpgrade(cltDedup: (String) -> Boolean): Int {
     }
     section("Homebrew upgrade — formulae${if (brewConfig.skipBuildFromSource) " (--force-bottle)" else ""}")
     // Streamed: a long from-source build must show progress in the log, not one burst at the end.
-    val formulaResult = runCaptured(*formulaArgs.toTypedArray(), timeoutSeconds = budgetSeconds, stream = true, lineFilter = cltDedup)
+    val formulaResult = runCaptured(*formulaArgs.toTypedArray(), timeoutSeconds = budgetSeconds, stream = true, lineFilter = cltDedup, checkNearTimeout = false)
     bufPrint(formulaResult.output, log = false)
     if (formulaResult.exitCode == 124) return brewUpgradeTimedOut(formulaResult.output, casks = false)
 
-    val remaining = { budgetSeconds - (System.nanoTime() - startedAt) / 1_000_000_000 }
+    val remaining = { budgetSeconds - (nanoClock() - startedAt) / 1_000_000_000 }
     // Formulae spent the budget: neither 'brew outdated' nor the cask upgrade may start.
     if (remaining() <= 0) return brewUpgradeTimedOut(formulaResult.output, casks = false)
     // Empty list = every outdated cask; null = nothing to run.
@@ -133,13 +134,15 @@ private fun RunContext.brewUpgrade(cltDedup: (String) -> Boolean): Int {
         // system-domain launchctl services on uninstall without an error.
         val caskResult = runCaptured(
             "env", "HOMEBREW_NO_SUDO=1", "brew", "upgrade", "--cask", "--greedy", *casks.toTypedArray(),
-            timeoutSeconds = caskBudget, stream = true, lineFilter = cltDedup,
+            timeoutSeconds = caskBudget, stream = true, lineFilter = cltDedup, checkNearTimeout = false,
         )
         bufPrint(caskResult.output, log = false)
         val combined = formulaResult.output + caskResult.output
         if (caskResult.exitCode == 124) return brewUpgradeTimedOut(combined, casks = true)
         result = ProcessResult(if (formulaResult.exitCode != 0) formulaResult.exitCode else caskResult.exitCode, combined)
     }
+    // One check on the whole budget: formulae and casks share it, each alone may stay under 90% (MARSTECH-989)
+    warnNearTimeout("brew upgrade (formulae + casks)", startedAt, budgetSeconds, result.exitCode)
 
     if (result.exitCode != 0) {
         bufPrint("${YELLOW}Warning: Some packages failed to upgrade$RESET")
@@ -195,7 +198,7 @@ internal fun cltWarningDedup(): (String) -> Boolean {
  * pull in the excluded casks too). Excluded casks that are outdated go to summarySkipped.
  */
 private fun RunContext.brewCasksToUpgrade(excluded: List<String>, timeoutSeconds: Long): List<String>? {
-    val outdated = runCaptured("brew", "outdated", "--cask", "--greedy", "--quiet", timeoutSeconds = timeoutSeconds)
+    val outdated = runCaptured("brew", "outdated", "--cask", "--greedy", "--quiet", timeoutSeconds = timeoutSeconds, checkNearTimeout = false)
     if (outdated.exitCode != 0) {
         bufPrint("${YELLOW}Warning: could not list outdated casks (exit ${outdated.exitCode}) — skipping cask upgrades$RESET")
         summaryWarnings += "brew: outdated casks could not be listed, cask upgrades skipped"

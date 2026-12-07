@@ -34,6 +34,27 @@ class UpdatersTest {
         assertTrue(ctx.summaryUpdated.contains("Homebrew"))
     }
 
+    @Test
+    fun `brewUpdate warns once on the shared formulae and casks budget (MARSTECH-989)`() {
+        val budgetNanos = Config.appConfig.brew.upgradeTimeoutMinutes * 60_000_000_000L
+        val now = java.util.concurrent.atomic.AtomicLong(0)
+        // Formulae take 50% of the budget, casks 42% (84% of what is left): each alone stays under 90%, both together 92%
+        val runner = ProcessRunner { cmd, _, _ ->
+            when {
+                cmd.take(3) == listOf("brew", "upgrade", "--formula") -> now.addAndGet(budgetNanos / 2)
+                "--cask" in cmd && "upgrade" in cmd -> now.addAndGet(budgetNanos * 42 / 100)
+            }
+            ProcessResult(if (cmd.size == 2 && cmd[0] == "which") 1 else 0, "")
+        }
+        val ctx = RunContext(processRunner = runner, nanoClock = { now.get() })
+        ctx.toolsPresent = mapOf("brew" to true)
+        ctx.brewUpdate()
+        val nearTimeout = ctx.summaryWarnings.filter { "timeout (" in it }
+        assertEquals(1, nearTimeout.size, ctx.summaryWarnings.toString())
+        assertTrue(nearTimeout[0].startsWith("'brew upgrade (formulae + casks)' took "), nearTimeout[0])
+        assertTrue(nearTimeout[0].endsWith("(92%)"), nearTimeout[0])
+    }
+
     // -------------------------------------------------------------------------
     // codexUpdate
     // -------------------------------------------------------------------------
@@ -189,6 +210,107 @@ class UpdatersTest {
         val ctx = dryCtx("pipx" to false)
         ctx.pipxUpdate()
         assertTrue(ctx.summarySkipped.any { it.contains("pipx") })
+    }
+
+    // Fixtures built from pipx's own messages (upgrade.py, 1.8.0 and 1.19.3): success messages are
+    // wrapped over two lines, each failed package's error is printed bare before the closing line.
+    private val pipxFailure18 = """
+        |upgraded package black from 24.1.0 to
+        |24.2.0 (location: /Users/u/.local/pipx/venvs/black)
+        |Error: the python interpreter /usr/local/opt/python@3.12/bin/python3.12 no longer exists
+        |The following package(s) failed to upgrade: fastapi
+        |""".trimMargin()
+
+    @Test
+    fun `parsePipxUpgradeFailure names the package and the first error line (MARSTECH-989)`() {
+        assertEquals(
+            "fastapi (Error: the python interpreter /usr/local/opt/python@3.12/bin/python3.12 no longer exists)",
+            parsePipxUpgradeFailure(pipxFailure18),
+        )
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure lists several packages and skips the no-upgrade line of pipx 1_19`() {
+        val output = "\u001B[31mfastapi: dependency resolution failed\u001B[0m\n" +
+            "No packages upgraded after running 'pipx upgrade-all' \uD83D\uDE34\n" +
+            "The following package(s) failed to upgrade: fastapi,httpie\n"
+        assertEquals("fastapi, httpie (fastapi: dependency resolution failed)", parsePipxUpgradeFailure(output))
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure keeps the packages when no error line precedes them`() {
+        assertEquals("fastapi", parsePipxUpgradeFailure("The following package(s) failed to upgrade: fastapi\n"))
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure returns null on unknown output`() {
+        assertNull(parsePipxUpgradeFailure("boom\nsomething went wrong\n"))
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure joins a package list wrapped by pipx 1_8`() {
+        // textwrap breaks the comma-joined list (one long word) at the width, mid-name included
+        val output = "The following package(s) failed to upgrade: fastapi,httpie,black,ruff,mypy,poe\ntry,pre-commit,tox\n"
+        assertEquals("fastapi, httpie, black, ruff, mypy, poetry, pre-commit, tox", parsePipxUpgradeFailure(output))
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure ignores stdout messages flushed after the closing line`() {
+        // stdout is block-buffered without a TTY: the success messages can land after stderr's closing line
+        val output = "fastapi: dependency resolution failed\n" +
+            "The following package(s) failed to upgrade: fastapi\n" +
+            "upgraded package black from 24.1.0 to 24.2.0 (location:\n" +
+            "/Users/u/.local/pipx/venvs/black)\n"
+        assertEquals("fastapi (fastapi: dependency resolution failed)", parsePipxUpgradeFailure(output))
+        // A late wrapped path, no space in it, is not a package name either
+        assertEquals(
+            "fastapi",
+            parsePipxUpgradeFailure("The following package(s) failed to upgrade: fastapi\n/Users/u/.local/pipx/venvs/black)\n"),
+        )
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure falls back to pipx 1_19's invalid interpreter line`() {
+        val output = "Not upgrading \u001B[1;31mfastapi\u001B[0m. It has an invalid python interpreter " +
+            "/usr/local/opt/python@3.12/bin/python3.12.\n"
+        assertEquals(
+            "Not upgrading fastapi. It has an invalid python interpreter /usr/local/opt/python@3.12/bin/python3.12.",
+            parsePipxUpgradeFailure(output),
+        )
+    }
+
+    @Test
+    fun `parsePipxUpgradeFailure falls back to the exception line of a traceback`() {
+        val output = """
+            |Traceback (most recent call last):
+            |  File "/usr/local/bin/pipx", line 8, in <module>
+            |    sys.exit(cli())
+            |FileNotFoundError: [Errno 2] No such file or directory: '/Users/u/.local/pipx/venvs/fastapi/bin/python'
+            |""".trimMargin()
+        assertEquals(
+            "FileNotFoundError: [Errno 2] No such file or directory: '/Users/u/.local/pipx/venvs/fastapi/bin/python'",
+            parsePipxUpgradeFailure(output),
+        )
+    }
+
+    @Test
+    fun `pipxUpdate puts the failure cause in the summary warning (MARSTECH-989)`() {
+        val ctx = RunContext(processRunner = FakeProcessRunner(responses = listOf(listOf("env", "PYTHONUNBUFFERED=1", "pipx") to ProcessResult(1, pipxFailure18))))
+        ctx.toolsPresent = mapOf("pipx" to true)
+        ctx.pipxUpdate()
+        assertEquals(
+            listOf("pipx upgrade-all failed: fastapi (Error: the python interpreter /usr/local/opt/python@3.12/bin/python3.12 no longer exists)"),
+            ctx.summaryWarnings.toList(),
+        )
+        assertFalse(ctx.summaryUpdated.contains("pipx"))
+    }
+
+    @Test
+    fun `pipxUpdate keeps the plain warning when the output is unknown`() {
+        val ctx = RunContext(processRunner = FakeProcessRunner(responses = listOf(listOf("env", "PYTHONUNBUFFERED=1", "pipx") to ProcessResult(1, "boom\n"))))
+        ctx.toolsPresent = mapOf("pipx" to true)
+        ctx.pipxUpdate()
+        assertEquals(listOf("pipx upgrade-all failed"), ctx.summaryWarnings.toList())
     }
 
     // -------------------------------------------------------------------------

@@ -162,4 +162,50 @@ class ProcessUtilsTest {
             pool.shutdown()
         }
     }
+
+    // -------------------------------------------------------------------------
+    // Near-timeout warning (MARSTECH-989)
+    // -------------------------------------------------------------------------
+
+    private val brewFormula = "brew upgrade --formula"
+
+    @Test
+    fun `nearTimeoutWarning reports a command at 90 percent of its timeout or more`() {
+        assertEquals(
+            "'brew upgrade --formula' took 235m 48s of its 240m 0s timeout (98%)",
+            nearTimeoutWarning(brewFormula, elapsedMs = 235 * 60_000L + 48_000, timeoutSeconds = 240 * 60L, exitCode = 0),
+        )
+        assertNotNull(nearTimeoutWarning(brewFormula, elapsedMs = 90_000, timeoutSeconds = 100, exitCode = 1))
+    }
+
+    @Test
+    fun `nearTimeoutWarning stays silent below 90 percent, on a real timeout, without a timeout and under a minute`() {
+        assertNull(nearTimeoutWarning(brewFormula, elapsedMs = 89_000, timeoutSeconds = 100, exitCode = 0))
+        assertNull(nearTimeoutWarning("gh release view", elapsedMs = 9_500, timeoutSeconds = 10, exitCode = 0))
+        assertNull(nearTimeoutWarning(brewFormula, elapsedMs = 100_000, timeoutSeconds = 100, exitCode = 124))
+        assertNull(nearTimeoutWarning(brewFormula, elapsedMs = 100_000, timeoutSeconds = null, exitCode = 0))
+    }
+
+    @Test
+    fun `commandLabel drops the env prefix and keeps three words`() {
+        assertEquals(
+            "brew upgrade --cask",
+            commandLabel(listOf("env", "HOMEBREW_NO_SUDO=1", "brew", "upgrade", "--cask", "--greedy", "proton-mail")),
+        )
+    }
+
+    @Test
+    fun `warnNearTimeout adds the warning to the summary`() {
+        val ctx = RunContext(processRunner = FakeProcessRunner())
+        ctx.warnNearTimeout("brew upgrade (formulae + casks)", System.nanoTime() - 95_000_000_000L, timeoutSeconds = 100, exitCode = 0)
+        assertEquals(1, ctx.summaryWarnings.size)
+        assertTrue(ctx.summaryWarnings[0].startsWith("'brew upgrade (formulae + casks)' took 1m 35s"), ctx.summaryWarnings[0])
+    }
+
+    @Test
+    fun `runCaptured adds no warning for a fast command`() {
+        val ctx = RunContext(processRunner = FakeProcessRunner())
+        ctx.runCaptured("mas", "upgrade", timeoutSeconds = 600)
+        assertTrue(ctx.summaryWarnings.isEmpty())
+    }
 }
