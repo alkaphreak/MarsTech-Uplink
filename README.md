@@ -4,10 +4,26 @@ macOS system updater — Kotlin/Maven CLI tool compiled to a GraalVM native bina
 
 ## Install
 
-No GitHub release is published yet, so there is nothing to download: build and install on the
-target Mac with `./build-install.sh` (see [Install native binary](#install-native-binary)). It
-compiles a binary native to that machine (Intel or Apple Silicon). `--only selfupdate` reports
-"could not check" until a release exists.
+Download the native binary from the [latest release](https://github.com/alkaphreak/MarsTech-Uplink/releases/latest).
+On Apple Silicon:
+
+```zsh
+curl -fsSLO https://github.com/alkaphreak/MarsTech-Uplink/releases/latest/download/marstech-uplink-osx-aarch_64.zip
+unzip marstech-uplink-osx-aarch_64.zip
+mkdir -p ~/.local/bin
+mv marstech-uplink-osx-aarch_64 ~/.local/bin/marstech-uplink
+chmod +x ~/.local/bin/marstech-uplink
+```
+
+If you download the zip with a browser instead, macOS may block the binary: run
+`xattr -d com.apple.quarantine ~/.local/bin/marstech-uplink` once.
+
+On Intel, replace `aarch_64` with `x86_64`. `~/.local/bin` must be in your `PATH`. Later versions
+install with `marstech-uplink --only selfupdate`.
+
+To build from source instead, run `./build-install.sh` on the target Mac (see
+[Install native binary](#install-native-binary)). A build from `main` is a SNAPSHOT: `selfupdate` keeps
+it until a release with the same or a higher version is out.
 
 ## Requirements
 
