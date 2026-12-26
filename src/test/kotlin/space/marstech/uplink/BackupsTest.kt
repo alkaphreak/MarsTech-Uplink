@@ -42,13 +42,13 @@ class BackupsTest {
 
     @Test
     fun `backupKeewebDb timeout is a warning and does not block the run`() {
-        val fake = FakeProcessRunner(responses = listOf(listOf("cp") to ProcessResult(124, "")))
+        val fake = FakeProcessRunner(responses = listOf(listOf("env") to ProcessResult(124, "")))
         val ctx = RunContext(dryRun = false, processRunner = fake)
         ctx.backupKeewebDb()
         assertTrue(ctx.summaryWarnings.any { it.startsWith("KeeWeb backup timed out") }, "${ctx.summaryWarnings}")
         assertTrue(ctx.summaryFailed.isEmpty())
         assertTrue(ctx.summaryUpdated.none { it.contains("KeeWeb") })
-        val cp = fake.calls.indexOfFirst { it.firstOrNull() == "cp" }
+        val cp = fake.calls.indexOfFirst { "cp" in it }
         assertEquals(KEE_WEB_COPY_TIMEOUT_S, fake.timeouts[cp], "cp must run with the 60 s bound")
     }
 
@@ -71,7 +71,7 @@ class BackupsTest {
         val name = File(Config.appConfig.keewebSource).name
         val dest = File(destDir, "${Config.dateStr}-${Config.cachedDeviceName}-$name").apply { writeText("valid") }
         try {
-            val fake = FakeProcessRunner(responses = listOf(listOf("cp") to ProcessResult(124, "")))
+            val fake = FakeProcessRunner(responses = listOf(listOf("env") to ProcessResult(124, "")))
             RunContext(dryRun = false, processRunner = fake).backupKeewebDb()
             assertEquals("valid", dest.readText())
             assertTrue(destDir.listFiles { f -> f.name.endsWith(".tmp") }.isNullOrEmpty(), "temp file left behind")
@@ -252,5 +252,13 @@ class BackupsTest {
         assertTrue("2026-05-01-Alkaphreak.kdbx" in remaining, "Legacy backup name should remain untouched")
         assertTrue("2026-05-01-mac-mini-Alkaphreak.kdbx" in remaining, "Backups from other devices should remain untouched")
         assertFalse("2026-05-01-macbook-pro-Alkaphreak.kdbx" in remaining, "Oldest backup for target device should be pruned")
+    }
+
+    @Test
+    fun `a missing KeeWeb source is recognised with BSD and GNU cp (MARSTECH-992)`() {
+        val path = "/home/me/KeeWeb/db.kdbx"
+        assertTrue(isMissingSource("cp: $path: No such file or directory\n", path))
+        assertTrue(isMissingSource("cp: cannot stat '$path': No such file or directory\n", path))
+        assertFalse(isMissingSource("cp: cannot open '$path' for reading: Permission denied\n", path))
     }
 }

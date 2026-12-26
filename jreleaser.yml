@@ -7,13 +7,14 @@
 # Artifacts expected in out/ before running (placed by the GitHub Actions release job):
 #   out/marstech-uplink-osx-x86_64.zip   — native binary, macOS Intel
 #   out/marstech-uplink-osx-aarch_64.zip — native binary, macOS Apple Silicon
+#   out/marstech-uplink-linux-x86_64.zip — native binary, Linux
 #   out/marstech-uplink.jar          — fat JAR (Java 21+ required)
 
 project:
   name: marstech-uplink
-  description: "macOS system updater — Kotlin/GraalVM native binary"
+  description: "macOS and Linux system updater — Kotlin/GraalVM native binary"
   longDescription: |
-    MarsTech-Uplink orchestrates all macOS package-manager and system updates
+    MarsTech-Uplink orchestrates all macOS and Linux package-manager and system updates
     (Homebrew, SDKMAN, npm, uv, Cargo, pipx, GitHub CLI, and more) from a
     single command. Compiled to a GraalVM native binary — no JVM required at runtime.
   authors:
@@ -38,10 +39,11 @@ release:
       hide:
         uncategorized: true
 
-# Attached as-is. selfUpdate() downloads marstech-uplink-osx-<arch>.zip and expects the
-# binary marstech-uplink-osx-<arch> inside it (SelfUpdater.kt): keep these names in sync.
+# Attached as-is. selfUpdate() downloads marstech-uplink-<os>-<arch>.zip and expects the
+# binary marstech-uplink-<os>-<arch> inside it (SelfUpdater.kt): keep these names in sync.
 files:
   artifacts:
     - path: "out/marstech-uplink-osx-x86_64.zip"
     - path: "out/marstech-uplink-osx-aarch_64.zip"
+    - path: "out/marstech-uplink-linux-x86_64.zip"
     - path: "out/marstech-uplink.jar"

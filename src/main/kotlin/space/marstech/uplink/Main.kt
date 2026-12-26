@@ -22,6 +22,7 @@ import space.marstech.uplink.updaters.pipxUpdate
 import space.marstech.uplink.updaters.rustupUpdate
 import space.marstech.uplink.updaters.sdkmanUpdate
 import space.marstech.uplink.updaters.selfUpdate
+import space.marstech.uplink.updaters.topgradeUpdate
 import space.marstech.uplink.updaters.uvUpdate
 import java.io.File
 import java.util.concurrent.Callable
@@ -32,7 +33,7 @@ import kotlin.system.exitProcess
 
 @Command(
     name = "marstech-uplink",
-    description = ["Updates all development tools, packages, and system software on macOS."],
+    description = ["Updates all development tools, packages, and system software on macOS and Linux."],
     mixinStandardHelpOptions = true,
     versionProvider = UplinkVersionProvider::class,
     footer = [
@@ -44,7 +45,9 @@ import kotlin.system.exitProcess
         "  marstech-uplink --backup-only",
         "  marstech-uplink --config ~/myteam/uplink.toml",
         "",
-        "Log file: ~/Library/Logs/marstech/marstech-uplink/marstech-uplink-YYYY-MM-DD.log",
+        "Log file: marstech-uplink-YYYY-MM-DD.log in",
+        "  macOS: ~/Library/Logs/marstech/marstech-uplink/",
+        "  Linux: ~/.local/state/marstech-uplink/",
     ]
 )
 class MacUpdateCommand : Callable<Int> {
@@ -76,7 +79,7 @@ class MacUpdateCommand : Callable<Int> {
         configPath?.let { Config.configFileOverride = File(it.expandHome()) }
 
         val tool = onlyTool?.let { name ->
-            Tool.fromName(name)?.takeIf { it.selectable }?.key ?: run {
+            Tool.fromName(name)?.takeIf { it in Tool.selectable }?.key ?: run {
                 System.err.println("Unknown tool for --only: $name. Valid: ${Tool.selectable.joinToString(", ") { it.key }}")
                 return 1
             }
@@ -118,7 +121,7 @@ class MacUpdateCommand : Callable<Int> {
     private fun printStartBanner() {
         println()
         println("$BOLD$CYAN##############################################$RESET")
-        println("$BOLD$CYAN  marstech-uplink — macOS System Update Script $RESET")
+        println("$BOLD$CYAN  marstech-uplink — ${Os.current.label} System Update Script $RESET")
         println("$BOLD$CYAN  Started : ${Config.dateStr}                $RESET")
         println("$BOLD$CYAN  Host    : ${Config.cachedDeviceName}       $RESET")
         println("$BOLD$CYAN##############################################$RESET")
@@ -175,6 +178,7 @@ class MacUpdateCommand : Callable<Int> {
     }
 
     private fun runPreFlight(ctx: RunContext) {
+        if (ctx.os != Os.MACOS) return // Touch ID is the only check so far
         phaseHeader(0, "Pre-flight checks")
         ctx.checkTouchIdSudo()
     }
@@ -215,6 +219,7 @@ class MacUpdateCommand : Callable<Int> {
             val npmExecutor = if (brewFuture != null) executor.after(brewFuture) else executor
             // cargo waits only when missing at probe time: brew may relink the rust keg (MARSTECH-793).
             val cargoExecutor = if (brewFuture != null && !ctx.toolPresent("cargo")) executor.after(brewFuture) else executor
+            launchIf(ctx, Tool.TOPGRADE, executor) { ctx.topgradeUpdate() }
             launchIf(ctx, Tool.SDKMAN,  executor, ctx::sdkmanUpdate)
             launchIf(ctx, Tool.UV,      executor, ctx::uvUpdate)
             launchIf(ctx, Tool.NPM,     npmExecutor) { ctx.npmUpdateAfterBrewIfMissing(brewFuture) }
@@ -240,6 +245,9 @@ class MacUpdateCommand : Callable<Int> {
             launchIf(ctx, Tool.OHMYZSH,    executor, ctx::ohmyzshUpdate)
             // selfupdate runs last — avoids replacing the binary while other tasks are in flight
             launchIf(ctx, Tool.SELFUPDATE, executor, ctx::selfUpdate)
+            Tool.entries.filter(ctx::runsViaTopgrade).takeIf { it.isNotEmpty() }?.let { tools ->
+                ctx.bufPrint("Left to topgrade: ${tools.joinToString(", ") { it.key }}")
+            }
         }
 
     /**
@@ -275,6 +283,7 @@ class MacUpdateCommand : Callable<Int> {
         block: () -> Unit,
     ) {
         when {
+            ctx.os !in tool.os || ctx.runsViaTopgrade(tool) -> Unit
             ctx.shouldRun(tool.key) -> add(ctx.launchAsync(tool.key, executor, block))
             ctx.onlyTool == null && !Config.appConfig.tools.isEnabled(tool) ->
                 ctx.summarySkipped += "${tool.key} (disabled in config — set ${tool.key} = true in [tools] to re-enable)"

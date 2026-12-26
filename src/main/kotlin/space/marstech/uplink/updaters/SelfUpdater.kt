@@ -5,6 +5,7 @@ import space.marstech.uplink.Colors.RED
 import space.marstech.uplink.Colors.RESET
 import space.marstech.uplink.Colors.YELLOW
 import space.marstech.uplink.Config
+import space.marstech.uplink.Os
 import space.marstech.uplink.RunContext
 import space.marstech.uplink.captureOutput
 import space.marstech.uplink.runCaptured
@@ -54,8 +55,13 @@ fun RunContext.selfUpdate() {
     }
 
     val arch = captureOutput("uname", "-m")?.trim() ?: "x86_64"
-    val assetSuffix = if (arch == "arm64") "aarch_64" else "x86_64"
-    val assetName   = "marstech-uplink-osx-$assetSuffix.zip"
+    val binaryName = releaseBinaryName(os, arch)
+    if (binaryName == null) {
+        bufPrint("${YELLOW}No release binary for ${os.label} $arch — skipping self-update$RESET")
+        summarySkipped += "marstech-uplink self-update (no release binary for ${os.label} $arch)"
+        return
+    }
+    val assetName   = "$binaryName.zip"
     val downloadUrl = "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/$latestTag/$assetName"
 
     val installPath = detectInstallPath()
@@ -92,7 +98,6 @@ fun RunContext.selfUpdate() {
             return
         }
 
-        val binaryName = "marstech-uplink-osx-$assetSuffix"
         val newBinary  = tmpDir.walkTopDown().firstOrNull { it.name == binaryName && it.isFile }
         if (newBinary == null) {
             bufPrint("${RED}Binary '$binaryName' not found in downloaded archive$RESET")
@@ -116,6 +121,12 @@ fun RunContext.selfUpdate() {
         val _ = runCatching { tmpZip.delete() }
         val _ = runCatching { tmpDir.deleteRecursively() }
     }
+}
+
+/** Name of the native binary published for this system (its zip adds `.zip`), null when the release has none. */
+internal fun releaseBinaryName(os: Os, arch: String): String? = when (os) {
+    Os.MACOS -> "marstech-uplink-osx-" + if (arch == "arm64") "aarch_64" else "x86_64"
+    Os.LINUX -> "marstech-uplink-linux-x86_64".takeIf { arch == "x86_64" }
 }
 
 private fun RunContext.detectInstallPath(): String? {

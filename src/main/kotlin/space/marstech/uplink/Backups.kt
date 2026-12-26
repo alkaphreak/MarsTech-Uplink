@@ -74,6 +74,10 @@ private const val KEE_WEB_BACKUP = "KeeWeb backup"
 /** The database weighs about 1 MB: a copy still running after this is blocked, not slow. */
 internal const val KEE_WEB_COPY_TIMEOUT_S = 60L
 
+/** `cp: <path>: No such file` on macOS, `cp: cannot stat '<path>': No such file` with GNU cp. */
+internal fun isMissingSource(cpOutput: String, path: String): Boolean =
+    "$path: No such file" in cpOutput || "$path': No such file" in cpOutput
+
 internal fun pruneKeewebBackups(
     destDir: File,
     deviceName: String,
@@ -125,7 +129,10 @@ fun RunContext.backupKeewebDb() {
         return
     }
     try {
-        val result = runCaptured("cp", src.absolutePath, tmp.absolutePath, timeoutSeconds = KEE_WEB_COPY_TIMEOUT_S)
+        // English messages: the missing source is recognised by its text. UTF-8 on Linux, where GNU cp escapes
+        // accented paths under plain C; macOS cp does neither.
+        val locale = if (os == Os.LINUX) "LC_ALL=C.UTF-8" else "LC_ALL=C"
+        val result = runCaptured("env", locale, "cp", src.absolutePath, tmp.absolutePath, timeoutSeconds = KEE_WEB_COPY_TIMEOUT_S)
         when {
             result.exitCode == 0 -> {
                 Files.move(tmp.toPath(), dest.toPath(), StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
@@ -136,7 +143,7 @@ fun RunContext.backupKeewebDb() {
                 summaryWarnings += "KeeWeb backup timed out after ${KEE_WEB_COPY_TIMEOUT_S}s (${src.absolutePath})"
                 return
             }
-            "${src.absolutePath}: No such file" in result.output -> {
+            isMissingSource(result.output, src.absolutePath) -> {
                 bufPrint("Warning: ${src.absolutePath} not found, skipping KeeWeb backup")
                 summarySkipped += "KeeWeb backup (source not found)"
                 return

@@ -16,6 +16,7 @@ class RunContext(
     val processRunner: ProcessRunner? = null,
     /** Monotonic clock in nanoseconds for timeout checks; tests inject a fake to simulate long runs. */
     val nanoClock: () -> Long = System::nanoTime,
+    val os: Os = Os.current,
 ) {
     // Summary state — thread-safe collections for parallel producers
     val summaryUpdated  = CopyOnWriteArrayList<String>()
@@ -55,14 +56,23 @@ class RunContext(
      * Returns true when the tool should be executed this run.
      *
      * Rules (in priority order):
+     * 0. A tool that does not exist on this system ([Tool.os]) never runs.
      * 1. If `--only <tool>` is specified and matches → always run (CLI overrides config).
      * 2. If `--only <tool>` is specified but does NOT match → skip.
      * 3. If no `--only` filter → run only if the tool is enabled in config.toml.
      */
     fun shouldRun(tool: String): Boolean {
+        if (Tool.fromName(tool)?.let { os in it.os } == false) return false
         if (onlyTool != null) return onlyTool.equals(tool, ignoreCase = true)
         return Config.appConfig.tools.isEnabled(tool)
     }
+
+    /**
+     * True when this run updates [tool] through topgrade: its own updater must not run as well.
+     * Without topgrade on the machine the updaters run themselves; so does the one named by `--only`.
+     */
+    fun runsViaTopgrade(tool: Tool): Boolean =
+        tool.topgrade != null && onlyTool == null && shouldRun(tool.key) && shouldRun(Tool.TOPGRADE.key) && toolPresent("topgrade")
 
     /**
      * Returns cached tool-presence result; falls back to a live `which` check if the key is unknown

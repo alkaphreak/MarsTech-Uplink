@@ -1,6 +1,6 @@
 # MarsTech-Uplink
 
-macOS system updater — Kotlin/Maven CLI tool compiled to a GraalVM native binary. Manages Homebrew, SDKMAN, npm, and more from a single command.
+macOS and Linux system updater — Kotlin/Maven CLI tool compiled to a GraalVM native binary. Manages Homebrew, SDKMAN, npm, and more from a single command.
 
 ## Install
 
@@ -27,7 +27,8 @@ it until a release with the same or a higher version is out.
 
 ## Requirements
 
-- macOS (Apple Silicon or Intel — see [Platform compatibility](#platform-compatibility))
+- macOS (Apple Silicon or Intel) or Linux x86_64 — see [Platform compatibility](#platform-compatibility)
+- On Linux: [topgrade](https://github.com/topgrade-rs/topgrade) 18 and its config file — see [Linux](#linux)
 - Java 25+ only needed to **build** or to run the fat JAR; the native binary has no runtime dependency
 - GraalVM JDK with `native-image` for native compilation (SDKMAN: `sdk install java 25.0.1-graalce`)
 - Maven 3.9+ for building
@@ -48,20 +49,38 @@ marstech-uplink --help
 
 | Tool         | Description                                                                             |
 |--------------|-----------------------------------------------------------------------------------------|
-| `brew`       | Homebrew formulae and casks                                                             |
+| `brew`       | Homebrew formulae and casks (macOS)                                                     |
+| `topgrade`   | System packages and tools, through topgrade (Linux)                                     |
 | `sdkman`     | SDKMAN! candidates                                                                      |
 | `npm`        | npm and global packages                                                                 |
 | `uv`         | UV Python package manager                                                               |
-| `codex`      | Codex CLI (Homebrew-managed cask)                                                       |
+| `codex`      | Codex CLI (Homebrew-managed cask, macOS)                                                |
 | `rustup`     | Rust toolchain                                                                          |
 | `cargo`      | Cargo-installed binaries (requires `cargo-update` crate)                               |
 | `pipx`       | pipx-managed tools                                                                      |
 | `pip`        | pip / pip3 itself (`pip install --upgrade pip`)                                         |
 | `gh`         | GitHub CLI extensions                                                                   |
 | `macos`      | macOS software updates                                                                  |
-| `mas`        | Mac App Store applications                                                              |
+| `mas`        | Mac App Store applications (macOS)                                                      |
 | `ohmyzsh`    | Oh My Zsh framework                                                                     |
 | `selfupdate` | Self-update — checks GitHub Releases and replaces the binary if a newer version exists |
+
+## Linux
+
+On Linux, [topgrade](https://github.com/topgrade-rs/topgrade) performs the updates; marstech-uplink runs it
+without prompts and turns its output into the run report (`docs/adr/0001-topgrade-on-linux.md`):
+
+- Steps are chosen in topgrade's own config (`config_file` in `[topgrade]`), which must exist. Set
+  `assume_yes = true` and `display_time = true` there: the step durations come from that clock.
+- `sdkman`, `npm`, `uv`, `rustup`, `cargo`, `pipx`, `pip`, `gh` and `ohmyzsh` are left to topgrade when it is
+  installed; one set to `false` in `[tools]` is disabled there too (`ohmyzsh` with every shell plugin
+  manager). Without it they run on their own and the summary warns that the system packages were not updated.
+- apt and snap need sudo: an unattended run needs a `NOPASSWD` rule for the exact commands topgrade issues.
+- A pending restart (`/var/run/reboot-required`) is reported, never performed.
+- A tool left to topgrade that topgrade skips although it is installed is listed under `Skipped:` with the
+  reason (e.g. `cargo` without `cargo-update`); a skipped system step is a failure. For npm under a version manager, its `bin` directory must come
+  first in the scheduler's `PATH`.
+- On a timeout during the system step, apt may still be running as root: check with `dpkg --audit`.
 
 ## Build
 
@@ -96,11 +115,12 @@ Preferred automated flow (SDKMAN bootstrap + build + install + smoke test):
 | macOS Intel x86_64 | Native (x86_64)  | Supported    | Built on `macos-15-intel` GitHub runner    |
 | macOS Apple Silicon (M-series) | Native (aarch64) | Supported | Built on `macos-latest` (ARM64) GitHub runner |
 | macOS Apple Silicon (M-series) | Intel binary via Rosetta 2 | Fallback | Runs transparently but slower than native |
+| Linux x86_64      | Native (x86_64)   | Supported    | Built on `ubuntu-latest` GitHub runner     |
 
 - The `build-install.sh` script always compiles a binary native to the machine it runs on.
-- Each release attaches `marstech-uplink-osx-x86_64.zip`, `marstech-uplink-osx-aarch_64.zip` (the names `selfUpdate()` downloads) and `marstech-uplink.jar`.
+- Each release attaches `marstech-uplink-osx-x86_64.zip`, `marstech-uplink-osx-aarch_64.zip`, `marstech-uplink-linux-x86_64.zip` (the names `selfUpdate()` downloads) and `marstech-uplink.jar`.
 - On Apple Silicon, always prefer a native `aarch64` build for best performance.
-- The fat JAR (`target/marstech-uplink.jar`, from `mvn package`) runs on any platform with Java 25+, but the tool itself only orchestrates macOS-specific commands.
+- The fat JAR (`target/marstech-uplink.jar`, from `mvn package`) runs on macOS and Linux with Java 25+.
 
 ## Project structure
 
@@ -108,12 +128,13 @@ Preferred automated flow (SDKMAN bootstrap + build + install + smoke test):
 src/main/kotlin/space/marstech/uplink/
 ├── Main.kt          # picocli @Command entry point, phase orchestration
 ├── Tool.kt          # Tool enum: single source for --only values, [tools] keys and probed binaries
+├── Os.kt            # macOS/Linux detection and per-system default paths
 ├── Config.kt        # paths, env var resolution, log management
 ├── Colors.kt        # ANSI color constants (jansi-managed TTY detection)
 ├── RunContext.kt    # run state, buffered output, tool cache
 ├── ProcessUtils.kt  # runProcess, captureOutput, runCaptured, commandExists
 ├── Backups.kt       # backupShellConfigs, backupKeewebDb, pruneShellSnapshots, pruneKeewebBackups
-├── updaters/        # one <Tool>Updater.kt per tool (Brew, Sdkman, Npm, Uv, Codex, Rustup, Cargo, Pipx, Pip, Gh, Macos, Mas, OhMyZsh, Self)
+├── updaters/        # one <Tool>Updater.kt per tool (Brew, Sdkman, Npm, Uv, Codex, Rustup, Cargo, Pipx, Pip, Gh, Macos, Mas, OhMyZsh, Topgrade, Self)
 ├── PreFlight.kt     # checkTouchIdSudo
 └── Summary.kt       # printSummary, sendNotification, phase headers
 ```
@@ -135,7 +156,8 @@ src/main/kotlin/space/marstech/uplink/
 On the first run, marstech-uplink creates a config file at:
 
 ```
-~/Library/Application Support/marstech/marstech-uplink/config.toml
+~/Library/Application Support/marstech/marstech-uplink/config.toml   # macOS
+~/.config/marstech-uplink/config.toml                                # Linux
 ```
 
 Edit it to set your actual paths:
@@ -188,6 +210,17 @@ skip_build_from_source  = false
 exclude_casks           = []
 ```
 
+On Linux, `[tools]` lists `topgrade` instead of `brew`, `codex`, `macos` and `mas`, and `[topgrade]` replaces
+`[brew]`:
+
+```toml
+[topgrade]
+# topgrade's own config, where its steps are chosen
+config_file     = "~/.config/topgrade.toml"
+# Kill topgrade past this many minutes
+timeout_minutes = 240
+```
+
 Missing keys are added to the file automatically on the next run. An unknown section or key, a
 duplicate, or an invalid value (wrong type, retention or timeout below 1, multi-line array) is ignored
 in favor of the default and reported with its line number at startup and in the final summary warnings.
@@ -216,7 +249,8 @@ own failures, two warnings point at a run that needs attention before it breaks:
 
 Default location (configurable via `log_dir` in `config.toml`):
 
-`~/Library/Logs/marstech/marstech-uplink/marstech-uplink-YYYY-MM-DD.log`
+- macOS: `~/Library/Logs/marstech/marstech-uplink/marstech-uplink-YYYY-MM-DD.log`
+- Linux: `~/.local/state/marstech-uplink/marstech-uplink-YYYY-MM-DD.log`
 
 ## Related
 

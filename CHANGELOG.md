@@ -11,6 +11,13 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- Linux support (MARSTECH-992): on Linux, topgrade performs the updates (apt, snap, flatpak, SDKMAN, npm,
+  pipx, containers, ...) and marstech-uplink runs it unattended, then reports each step in its summary with
+  its duration, the apt and snap counts, available firmware updates and a pending restart. New `topgrade`
+  tool and `[topgrade]` config section (`config_file`, `timeout_minutes`); config in
+  `~/.config/marstech-uplink/`, logs in `~/.local/state/marstech-uplink/`, notification through
+  `notify-send`. The tools topgrade covers are left to it, and run on their own when it is not installed
+- Releases attach a native Linux binary, `marstech-uplink-linux-x86_64.zip`
 - Summary warning when a command with a timeout of a minute or more finishes at 90% of it or
   later, e.g. `'brew upgrade (formulae + casks)' took 235m 48s of its 240m 0s timeout (98%)`: one
   more slow run and it is killed (MARSTECH-989). brew is checked once on its shared budget; omz,
@@ -27,6 +34,14 @@ Versions follow [Semantic Versioning](https://semver.org/).
   the native image on Intel and Apple Silicon
 - Best-effort cleanups (`runCatching` on temp files, log writes, process teardown) mark their
   ignored result explicitly, as the Kotlin 2.5 unused return value checker requires (MARSTECH-974)
+- A tool that does not exist on the running system (`brew` on Linux, `topgrade` on macOS) is refused by
+  `--only` and left out of the generated config (MARSTECH-992)
+
+### Fixed
+
+- Self-update on Linux would have downloaded the macOS Intel binary and installed it over the running one:
+  it now picks the binary of the running system, and skips on an architecture without a published binary (MARSTECH-992)
+- A missing KeeWeb source was reported as a failed backup when `cp` prints translated messages (MARSTECH-992)
 
 ---
 

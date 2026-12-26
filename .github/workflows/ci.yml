@@ -11,9 +11,11 @@ concurrency:
 
 jobs:
   test:
-    name: Build & test (JVM)
-    # macOS runner: the tests run real read-only macOS commands (softwareupdate --list, which, sh)
-    runs-on: macos-latest
+    name: Build & test (JVM, ${{ matrix.os }})
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +34,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: surefire-reports
+          name: surefire-reports-${{ matrix.os }}
           path: target/surefire-reports/
 
   native:
@@ -40,7 +42,7 @@ jobs:
     # Same GraalVM as release.yml: catches a native-image break before the release does
     strategy:
       matrix:
-        os: [macos-15-intel, macos-latest]
+        os: [macos-15-intel, macos-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -56,5 +58,15 @@ jobs:
       - name: Build native binary
         run: mvn -B -Pnative package -DskipTests -q
 
-      - name: Smoke test
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
         run: target/marstech-uplink --dry-run --only brew
+
+      - name: Smoke test (Linux, stub topgrade)
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p stub ~/.config && touch ~/.config/topgrade.toml
+          printf '#!/bin/sh\necho "―― 10:00:00 - Summary ――"\necho "Snap: OK"\n' > stub/topgrade
+          chmod +x stub/topgrade
+          PATH="$PWD/stub:$PATH" target/marstech-uplink --dry-run --only topgrade | tee smoke.log
+          grep -q 'Would update: .*Snap' smoke.log

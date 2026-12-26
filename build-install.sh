@@ -60,7 +60,7 @@ cp "${TARGET_BIN}" "${INSTALL_PATH}"
 chmod +x "${INSTALL_PATH}"
 
 echo "==> Smoke-testing installation..."
-"${INSTALL_PATH}" --dry-run --only brew
+"${INSTALL_PATH}" --dry-run --only selfupdate
 
 echo "==> Smoke-testing backup path (dry-run — no files written)..."
 "${INSTALL_PATH}" --dry-run --backup-only

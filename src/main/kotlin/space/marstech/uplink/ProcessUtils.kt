@@ -75,6 +75,8 @@ data class ProcessResult(val exitCode: Int, val output: String)
  *   the caller must then not log [ProcessResult.output] again.
  * @param lineFilter if set, lines it rejects are left out of both the log and [ProcessResult.output].
  * @param checkNearTimeout false when the caller checks a budget shared by several commands itself (brew).
+ * @param closeStdin if true, the command reads end-of-file on stdin: a prompt (dpkg conffile) fails at once
+ *   instead of waiting for the timeout on a pipe nobody writes to.
  */
 fun RunContext.runCaptured(
     vararg cmd: String,
@@ -83,8 +85,9 @@ fun RunContext.runCaptured(
     stream: Boolean = false,
     lineFilter: ((String) -> Boolean)? = null,
     checkNearTimeout: Boolean = true,
+    closeStdin: Boolean = false,
 ): ProcessResult =
-    runCatching { runCapturedOrThrow(cmd, workDir, timeoutSeconds, stream, lineFilter, checkNearTimeout) }.getOrElse { e ->
+    runCatching { runCapturedOrThrow(cmd, workDir, timeoutSeconds, stream, lineFilter, checkNearTimeout, closeStdin) }.getOrElse { e ->
         // Same wording as runProcess: marstech-uplink-review greps the log for "Warning: Failed to run"
         val msg = "Warning: Failed to run '${cmd.first()}': ${e.message}"
         if (stream) logImmediate(msg)
@@ -124,9 +127,10 @@ private fun RunContext.runCapturedOrThrow(
     stream: Boolean,
     lineFilter: ((String) -> Boolean)? = null,
     checkNearTimeout: Boolean = true,
+    closeStdin: Boolean = false,
 ): ProcessResult {
     val startedAt = nanoClock()
-    val result = runCapturedTimed(cmd, workDir, timeoutSeconds, stream, lineFilter)
+    val result = runCapturedTimed(cmd, workDir, timeoutSeconds, stream, lineFilter, closeStdin)
     if (checkNearTimeout) warnNearTimeout(commandLabel(cmd.toList()), startedAt, timeoutSeconds, result.exitCode)
     return result
 }
@@ -145,6 +149,7 @@ private fun RunContext.runCapturedTimed(
     timeoutSeconds: Long?,
     stream: Boolean,
     lineFilter: ((String) -> Boolean)?,
+    closeStdin: Boolean,
 ): ProcessResult {
     processRunner?.let { runner ->
         val result = runner.run(cmd.toList(), workDir, timeoutSeconds).let { r ->
@@ -157,6 +162,7 @@ private fun RunContext.runCapturedTimed(
     val proc = ProcessBuilder(*cmd)
         .redirectErrorStream(true)
         .apply { workDir?.let { directory(it) } }
+        .apply { if (closeStdin) redirectInput(File("/dev/null")) }
         .start()
     val label = threadLabel.get() ?: "main"
     val out = StringBuffer()
