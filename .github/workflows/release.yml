@@ -64,6 +64,37 @@ jobs:
           name: binary-osx-aarch_64
           path: target/marstech-uplink-osx-aarch_64
 
+  # ── Build native binary on Linux ──────────────────────────────────────────
+  build-native-linux:
+    name: Native binary — Linux (x86_64)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup GraalVM
+        uses: graalvm/setup-graalvm@v1
+        with:
+          java-version: "25.0.1"  # keep native jobs aligned with .sdkmanrc
+          distribution: "graalvm-community"
+          native-image-job-reports: "true"
+
+      - name: Set release version
+        run: mvn versions:set -DnewVersion=${{ github.event.inputs.version }} -DgenerateBackupPoms=false
+
+      - name: Build native binary
+        run: mvn -Pnative package -DskipTests -q
+
+      - name: Smoke test
+        run: target/marstech-uplink --version && target/marstech-uplink --dry-run --only selfupdate
+
+      - name: Rename binary
+        run: cp target/marstech-uplink target/marstech-uplink-linux-x86_64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: binary-linux-x86_64
+          path: target/marstech-uplink-linux-x86_64
+
   # ── Build fat JAR (cross-platform, requires Java 25+) ────────────────────
   build-jar:
     name: Fat JAR
@@ -90,7 +121,7 @@ jobs:
   # ── Publish GitHub Release via JReleaser ─────────────────────────────────
   release:
     name: GitHub Release (JReleaser)
-    needs: [build-native-intel, build-native-arm, build-jar]
+    needs: [build-native-intel, build-native-arm, build-native-linux, build-jar]
     runs-on: ubuntu-latest
     permissions:
       contents: write   # required to create tags and releases
@@ -119,17 +150,23 @@ jobs:
           name: binary-osx-aarch_64
           path: out
 
+      - name: Download Linux binary
+        uses: actions/download-artifact@v4
+        with:
+          name: binary-linux-x86_64
+          path: out
+
       - name: Download fat JAR
         uses: actions/download-artifact@v4
         with:
           name: jar
           path: out
 
-      - name: Zip native binaries (selfUpdate downloads marstech-uplink-osx-<arch>.zip)
+      - name: Zip native binaries (selfUpdate downloads marstech-uplink-<os>-<arch>.zip)
         run: |
-          chmod +x out/marstech-uplink-osx-*
+          chmod +x out/marstech-uplink-osx-* out/marstech-uplink-linux-*
           cd out
-          for a in x86_64 aarch_64; do zip -j "marstech-uplink-osx-$a.zip" "marstech-uplink-osx-$a"; done
+          for a in osx-x86_64 osx-aarch_64 linux-x86_64; do zip -j "marstech-uplink-$a.zip" "marstech-uplink-$a"; done
 
       - name: Dry-run check
         env:

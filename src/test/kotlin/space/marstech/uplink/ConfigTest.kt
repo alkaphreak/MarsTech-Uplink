@@ -33,7 +33,7 @@ class ConfigTest {
     fun `exclude_casks defaults to empty and is injected into an older config`() {
         val file = java.io.File.createTempFile("uplink-config", ".toml").apply { deleteOnExit() }
         file.writeText("[brew]\nupgrade_timeout_minutes = 240\n")
-        val (config, _) = AppConfig.loadWithMeta(file)
+        val (config, _) = AppConfig.loadWithMeta(file, Os.MACOS)
         assertEquals(emptyList<String>(), config.brew.excludeCasks)
         assertTrue(file.readText().contains("exclude_casks = []"))
     }
@@ -56,12 +56,16 @@ class ConfigTest {
     }
 
     @Test
-    fun `a missing tools key is injected for every Tool`() {
-        val file = java.io.File.createTempFile("uplink-config", ".toml").apply { deleteOnExit() }
-        file.writeText("[tools]\nbrew = true\n")
-        AppConfig.loadWithMeta(file)
-        val text = file.readText()
-        Tool.entries.forEach { assertTrue(text.contains("${it.key} = true"), "missing ${it.key}") }
+    fun `a missing tools key is injected for every Tool of the system, and only those`() {
+        Os.entries.forEach { os ->
+            val file = java.io.File.createTempFile("uplink-config", ".toml").apply { deleteOnExit() }
+            file.writeText("[tools]\nuv = true\n")
+            AppConfig.loadWithMeta(file, os)
+            val lines = file.readLines()
+            Tool.entries.forEach { assertEquals(os in it.os, "${it.key} = true" in lines, "${it.key} on $os") }
+            assertEquals(os == Os.MACOS, "[brew]" in lines)
+            assertEquals(os == Os.LINUX, "[topgrade]" in lines)
+        }
     }
 
     @Test
@@ -70,8 +74,8 @@ class ConfigTest {
         val file = java.io.File(dir, "config.toml")
         val (_, created) = AppConfig.loadWithMeta(file)
         assertTrue(created)
-        val toolsSection = file.readText().substringAfter("[tools]").substringBefore("[brew]")
-        Tool.entries.forEach {
+        val toolsSection = file.readText().substringAfter("[tools]")
+        Tool.supportedOn(Os.current).forEach {
             assertTrue(Regex("(?m)^${it.key}\\s+= true$").containsMatchIn(toolsSection), "missing ${it.key}")
         }
     }
@@ -107,6 +111,8 @@ class ConfigTest {
         Tool.selectable.forEach { assertTrue(usage.contains(it.key), "help must list ${it.key}") }
         assertEquals(1, cmd.execute("--only", "backup_shells"))
         assertEquals(1, cmd.execute("--only", "nope"))
+        val otherSystemTool = Tool.entries.first { Os.current !in it.os }
+        assertEquals(1, cmd.execute("--only", otherSystemTool.key), "a tool of another system must not pass as a success")
     }
 
     private fun load(toml: String): ConfigLoadResult {
@@ -116,10 +122,22 @@ class ConfigTest {
     }
 
     @Test
-    fun `a valid default config produces no warning`() {
-        val file = java.io.File.createTempFile("uplink-config", ".toml").apply { delete(); deleteOnExit() }
-        assertTrue(AppConfig.loadWithMeta(file).created)
-        assertEquals(emptyList<String>(), AppConfig.loadWithMeta(file).warnings)
+    fun `a valid default config produces no warning and is left as written, on every system`() {
+        Os.entries.forEach { os ->
+            val file = java.io.File.createTempFile("uplink-config", ".toml").apply { delete(); deleteOnExit() }
+            assertTrue(AppConfig.loadWithMeta(file, os).created)
+            val written = file.readText()
+            assertFalse(written.contains("|"), "margin left in the $os config")
+            assertEquals(emptyList<String>(), AppConfig.loadWithMeta(file, os).warnings)
+            assertEquals(written, file.readText(), "no key should be missing from the $os default config")
+        }
+    }
+
+    @Test
+    fun `the keys of another system are accepted without a warning`() {
+        val result = load("[tools]\nbrew = false\ntopgrade = false\n[brew]\nexclude_casks = []\n[topgrade]\ntimeout_minutes = 45\n")
+        assertEquals(emptyList<String>(), result.warnings)
+        assertEquals(45, result.config.topgrade.timeoutMinutes)
     }
 
     @Test

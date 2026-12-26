@@ -6,6 +6,7 @@ import space.marstech.uplink.Colors.GREEN
 import space.marstech.uplink.Colors.RED
 import space.marstech.uplink.Colors.RESET
 import space.marstech.uplink.Colors.YELLOW
+import java.util.concurrent.TimeUnit
 
 /** Formats elapsed milliseconds as a human-readable string (e.g. "2m 34s"). */
 fun formatElapsed(ms: Long): String {
@@ -29,7 +30,7 @@ fun phaseHeader(phase: Int, title: String) {
     Config.appendLog("\n### Phase $phase — $title ###\n")
 }
 
-/** Prints and logs the final update summary, then sends a macOS notification. */
+/** Prints and logs the final update summary, then sends a desktop notification. */
 fun RunContext.printSummary() {
     val elapsed = formatElapsed(System.currentTimeMillis() - startTimeMs)
     val hasFailed = summaryFailed.isNotEmpty()
@@ -81,7 +82,7 @@ private fun RunContext.printFooterMessages() {
     } else {
         println("Please restart your terminal to apply any changes.")
         if (restartRequired.get())
-            println("${RED}${BOLD}A system restart is required to complete the macOS update.$RESET")
+            println("${RED}${BOLD}A system restart is required to complete the updates.$RESET")
         else
             println("Some updates may require a system restart to take full effect.")
     }
@@ -127,7 +128,13 @@ private fun RunContext.appendSummaryLog(elapsed: String) {
 }
 
 fun sendNotification(title: String, message: String) {
-    if (commandExists("osascript")) {
+    if (Os.current == Os.LINUX) {
+        if (commandExists("notify-send")) {
+            val _ = runCatching {
+                ProcessBuilder("notify-send", "--app-name=marstech-uplink", title, message).start().waitFor(10, TimeUnit.SECONDS)
+            }
+        }
+    } else if (commandExists("osascript")) {
         val _ = runCatching {
             ProcessBuilder(
                 "osascript", "-e",

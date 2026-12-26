@@ -65,14 +65,14 @@ class ProcessUtilsTest {
 
     @Test
     fun `shouldRun returns true when no filter is set`() {
-        val ctx = RunContext()
+        val ctx = RunContext(os = Os.MACOS)
         assertTrue(ctx.shouldRun("brew"))
         assertTrue(ctx.shouldRun("npm"))
     }
 
     @Test
     fun `shouldRun returns true only for matching tool`() {
-        val ctx = RunContext(onlyTool = "brew")
+        val ctx = RunContext(os = Os.MACOS, onlyTool = "brew")
         assertTrue(ctx.shouldRun("brew"))
         assertFalse(ctx.shouldRun("npm"))
     }

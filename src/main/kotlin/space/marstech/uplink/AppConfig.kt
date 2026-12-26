@@ -35,6 +35,14 @@ data class BrewConfig(
     val excludeCasks: List<String> = emptyList(),
 )
 
+/** topgrade tuning (Linux), read from the [topgrade] section of config.toml. */
+data class TopgradeConfig(
+    /** topgrade's own config: the steps to run or leave out are chosen there, not in [tools]. */
+    val configFile: String = "${Config.HOME}/.config/topgrade.toml",
+    /** Stops topgrade past this many minutes. Generous: apt runs as root and must not be cut off mid-install. */
+    val timeoutMinutes: Int = 240,
+)
+
 /**
  * Outcome of [AppConfig.loadWithMeta]: the resolved config, whether the file was just created,
  * and human-readable problems found in it (each one fell back to the default value).
@@ -49,7 +57,8 @@ data class ConfigLoadResult(
  * User-editable application configuration.
  *
  * Loaded once (lazily) from [Config.configFile]:
- *   ~/Library/Application Support/marstech/marstech-uplink/config.toml
+ *   macOS: ~/Library/Application Support/marstech/marstech-uplink/config.toml
+ *   Linux: ~/.config/marstech-uplink/config.toml
  *
  * If the file is absent it is created with sensible defaults on first run.
  * A missing key is injected with its default; an unknown, duplicated or invalid entry falls back to
@@ -69,28 +78,31 @@ data class AppConfig(
     val tools: ToolsConfig,
     // [brew]
     val brew: BrewConfig,
+    // [topgrade]
+    val topgrade: TopgradeConfig,
 ) {
     companion object {
 
         /** Fallback values — used when the config file is absent or a key is missing. */
-        fun defaults(): AppConfig {
+        fun defaults(os: Os = Os.current): AppConfig {
             val home = Config.HOME
             return AppConfig(
                 shellSnapshotDir       = "$home/MyWorkspace/My-Configs",
                 keewebSource           = "$home/KeeWeb/myKeeweb.kdbx",
                 keewebBackupDir        = "$home/Backup/Apps/KeeWeb",
-                logDir                 = "$home/Library/Logs/marstech/marstech-uplink",
+                logDir                 = os.logDir.expandHome(),
                 shellSnapshotRetention = 3,
                 keewebRetention        = 5,
                 logRetention           = 5,
                 tools                  = ToolsConfig(),
                 brew                   = BrewConfig(),
+                topgrade               = TopgradeConfig(),
             )
         }
 
-        private val DEFAULT_TOML = """
+        private fun defaultToml(os: Os): String = """
             |# marstech-uplink configuration
-            |# ~/Library/Application Support/marstech/marstech-uplink/config.toml
+            |# ~/${os.configPath}
             |#
             |# Paths support ~ expansion (e.g. ~/MyWorkspace/…).
             |# Changes take effect on the next run — no restart needed.
@@ -101,7 +113,7 @@ data class AppConfig(
             |keeweb_source      = "~/KeeWeb/myKeeweb.kdbx"
             |keeweb_backup_dir  = "~/Backup/Apps/KeeWeb"
             |# Directory where daily log files are written
-            |log_dir            = "~/Library/Logs/marstech/marstech-uplink"
+            |log_dir            = "${os.logDir}"
             |
             |[backups]
             |# Number of shell-config snapshots to keep per device
@@ -114,9 +126,12 @@ data class AppConfig(
             |[tools]
             |# Set to false to permanently skip a tool on every run.
             |# (Use --only <tool> on the CLI to run a single tool regardless of this setting.)
-            ${Tool.entries.joinToString("\n") { "|%-13s = true".format(it.key) }}
+            ${Tool.supportedOn(os).joinToString("\n") { "|%-13s = true".format(it.key) }}
             |
-            |[brew]
+            ${if (os == Os.MACOS) BREW_TOML else TOPGRADE_TOML}
+        """.trimMargin()
+
+        private const val BREW_TOML = """|[brew]
             |# Kill 'brew upgrade --greedy' past this many minutes (Intel Macs can otherwise
             |# spend hours compiling formulae from source when no bottle is available).
             |upgrade_timeout_minutes = 30
@@ -125,11 +140,18 @@ data class AppConfig(
             |skip_build_from_source  = false
             |# Casks to leave out of 'brew upgrade' (e.g. ones that prompt for an admin
             |# password and would hang the unattended run). One line: ["a", "b"]
-            |exclude_casks           = []
-        """.trimMargin()
+            |exclude_casks           = []"""
+
+        private const val TOPGRADE_TOML = """|# topgrade updates the system and the tools above (sdkman to ohmyzsh, unless set to false).
+            |# Its other steps are chosen in its own config.
+            |[topgrade]
+            |config_file     = "~/.config/topgrade.toml"
+            |# Kill topgrade past this many minutes
+            |timeout_minutes = 240"""
 
         /**
-         * Default TOML value for each expected key, grouped by section.
+         * Default TOML value for each expected key, grouped by section, all systems included: a config
+         * shared between machines is valid on each. [missingKeys] narrows it to one system.
          * Used by [repairMissingKeys] to inject new keys into existing config files.
          */
         private val EXPECTED_KEYS: LinkedHashMap<String, LinkedHashMap<String, String>> = linkedMapOf(
@@ -137,7 +159,7 @@ data class AppConfig(
                 "shell_snapshot_dir" to "\"~/MyWorkspace/My-Configs\"",
                 "keeweb_source"      to "\"~/KeeWeb/myKeeweb.kdbx\"",
                 "keeweb_backup_dir"  to "\"~/Backup/Apps/KeeWeb\"",
-                "log_dir"            to "\"~/Library/Logs/marstech/marstech-uplink\"",
+                "log_dir"            to "\"${Os.current.logDir}\"",
             ),
             "backups" to linkedMapOf(
                 "shell_snapshot_retention" to "3",
@@ -150,7 +172,22 @@ data class AppConfig(
                 "skip_build_from_source"  to "false",
                 "exclude_casks"           to "[]",
             ),
+            "topgrade" to linkedMapOf(
+                "config_file"     to "\"~/.config/topgrade.toml\"",
+                "timeout_minutes" to "240",
+            ),
         )
+
+        /** Keys of [EXPECTED_KEYS] that apply to [os] and are absent from [foundKeys], by section. */
+        private fun missingKeys(os: Os, foundKeys: Set<String>): Map<String, Map<String, String>> {
+            val otherOsTools = (Tool.entries - Tool.supportedOn(os).toSet()).map { it.key }.toSet()
+            val otherOsSection = if (os == Os.MACOS) "topgrade" else "brew"
+            return EXPECTED_KEYS.filterKeys { it != otherOsSection }
+                .mapValues { (section, keys) ->
+                    keys.filterKeys { "$section.$it" !in foundKeys && !(section == "tools" && it in otherOsTools) }
+                }
+                .filterValues { it.isNotEmpty() }
+        }
 
         /** Minimum accepted value for integer keys (a retention or timeout of 0 would wipe or kill everything). */
         private val INT_MIN = mapOf(
@@ -158,6 +195,7 @@ data class AppConfig(
             "backups.keeweb_retention"         to 1,
             "backups.log_retention"            to 1,
             "brew.upgrade_timeout_minutes"     to 1,
+            "topgrade.timeout_minutes"         to 1,
         )
 
         /**
@@ -166,18 +204,18 @@ data class AppConfig(
          * values so the user can see and edit them.
          * Falls back to [defaults] on any read error — never throws.
          */
-        fun loadWithMeta(file: File): ConfigLoadResult {
+        fun loadWithMeta(file: File, os: Os = Os.current): ConfigLoadResult {
             if (!file.exists()) {
                 val _ = runCatching {
                     file.parentFile?.mkdirs()
-                    file.writeText(DEFAULT_TOML)
+                    file.writeText(defaultToml(os))
                 }
-                return ConfigLoadResult(defaults(), created = true)
+                return ConfigLoadResult(defaults(os), created = true)
             }
-            val parsed = runCatching { parseWithKeys(file) }.getOrElse { e ->
-                return ConfigLoadResult(defaults(), created = false, listOf("cannot read ${file.name}: ${e.message} — using defaults"))
+            val parsed = runCatching { parseWithKeys(file, os) }.getOrElse { e ->
+                return ConfigLoadResult(defaults(os), created = false, listOf("cannot read ${file.name}: ${e.message} — using defaults"))
             }
-            repairMissingKeys(file, parsed.foundKeys)
+            repairMissingKeys(file, parsed.foundKeys, os)
             return ConfigLoadResult(parsed.config, created = false, parsed.warnings)
         }
 
@@ -215,7 +253,7 @@ data class AppConfig(
         }
 
         /** Parses and validates the file: resolved config, keys found (valid or not) and warnings. */
-        private fun parseWithKeys(file: File): Parsed {
+        private fun parseWithKeys(file: File, os: Os): Parsed {
             val values   = mutableMapOf<String, String>()  // "section.key" -> raw value, valid entries only
             val found    = mutableSetOf<String>()
             val warnings = mutableListOf<String>()
@@ -255,11 +293,11 @@ data class AppConfig(
                 }
             }
 
-            return Parsed(buildConfig(values), found, warnings)
+            return Parsed(buildConfig(values, os), found, warnings)
         }
 
         /** Builds an [AppConfig] from a pre-parsed key→value map. */
-        private fun buildConfig(values: Map<String, String>): AppConfig {
+        private fun buildConfig(values: Map<String, String>, os: Os): AppConfig {
             fun str(key: String, default: String) =
                 values[key]?.expandHome()?.takeIf { it.isNotBlank() } ?: default
 
@@ -282,7 +320,7 @@ data class AppConfig(
                     else    -> default
                 }
 
-            val d = defaults()
+            val d = defaults(os)
             return AppConfig(
                 shellSnapshotDir       = str("paths.shell_snapshot_dir",    d.shellSnapshotDir),
                 keewebSource           = str("paths.keeweb_source",         d.keewebSource),
@@ -301,6 +339,10 @@ data class AppConfig(
                     skipBuildFromSource   = bool("brew.skip_build_from_source", d.brew.skipBuildFromSource),
                     excludeCasks          = list("brew.exclude_casks", d.brew.excludeCasks),
                 ),
+                topgrade = TopgradeConfig(
+                    configFile     = str("topgrade.config_file", d.topgrade.configFile),
+                    timeoutMinutes = int("topgrade.timeout_minutes", d.topgrade.timeoutMinutes),
+                ),
             )
         }
 
@@ -310,11 +352,9 @@ data class AppConfig(
          * the end of the file when the whole section is missing).
          * Does nothing when all expected keys are already present.
          */
-        private fun repairMissingKeys(file: File, foundKeys: Set<String>) {
-            val anyMissing = EXPECTED_KEYS.any { (section, keys) ->
-                keys.any { (key, _) -> "$section.$key" !in foundKeys }
-            }
-            if (!anyMissing) return
+        private fun repairMissingKeys(file: File, foundKeys: Set<String>, os: Os) {
+            val missingKeys = missingKeys(os, foundKeys)
+            if (missingKeys.isEmpty()) return
 
             val lines      = file.readLines()
             val result     = mutableListOf<String>()
@@ -322,10 +362,7 @@ data class AppConfig(
 
             /** Appends missing keys for [section] into [result] with a marker comment. */
             fun injectMissing(section: String) {
-                val missing = EXPECTED_KEYS[section]
-                    ?.filter { (key, _) -> "$section.$key" !in foundKeys }
-                    ?: return
-                if (missing.isEmpty()) return
+                val missing = missingKeys[section] ?: return
                 result += "# ↓ Added automatically — new key(s) missing from this config:"
                 missing.forEach { (key, value) -> result += "$key = $value" }
             }
@@ -343,7 +380,7 @@ data class AppConfig(
             injectMissing(curSection)
 
             // Append sections that were entirely absent from the file
-            EXPECTED_KEYS.forEach { (section, keys) ->
+            missingKeys.forEach { (section, keys) ->
                 val sectionPresent = foundKeys.any { it.startsWith("$section.") }
                 if (!sectionPresent) {
                     result += ""

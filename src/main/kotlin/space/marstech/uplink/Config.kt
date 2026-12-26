@@ -35,7 +35,7 @@ object Config {
 
     /** User config file — created with defaults on first run if absent. */
     val configFile: File by lazy {
-        configFileOverride ?: File("$HOME/Library/Application Support/marstech/marstech-uplink/config.toml")
+        configFileOverride ?: File(HOME, Os.current.configPath)
     }
 
     /**
@@ -123,7 +123,7 @@ object Config {
     fun appendLog(text: String) = runCatching { logFile.appendText(text) }.getOrElse {}
 
     /**
-     * macOS computer name, sanitized for use as a filename segment.
+     * Computer name (macOS) or host name, sanitized for use as a filename segment.
      * Cached to avoid repeated scutil subprocess forks.
      */
     val cachedDeviceName: String by lazy {
