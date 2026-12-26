@@ -22,6 +22,8 @@ internal data class TopgradeReport(
     val durations: Map<String, Long>,
     /** Section running when the output stopped; null once topgrade reached its summary. */
     val interruptedIn: String?,
+    /** Sections finished before the interruption: topgrade only gives their results in its summary. */
+    val unreported: List<String>,
     /** What a step changed, keyed by step name, for the steps whose output says so (apt, snap). */
     val details: Map<String, String>,
     val firmwareAvailable: Boolean,
@@ -80,6 +82,7 @@ internal fun parseTopgradeReport(output: String): TopgradeReport {
         },
         durations = durations,
         interruptedIn = if (summary != null) null else sections.lastOrNull()?.first,
+        unreported = if (summary != null) emptyList() else sections.dropLast(1).map { it.first }.distinct(),
         details = details,
         firmwareAvailable = "fwupdmgr found firmware updates" in output,
     )
@@ -152,7 +155,8 @@ fun RunContext.topgradeUpdate(
 
 /** [disabled] tools are turned off in topgrade as well: its own config adds to `--disable`, never replaces it. */
 internal fun topgradeCommand(configFile: File, disabled: Set<Tool>, dryRun: Boolean): List<String> = buildList {
-    addAll(listOf("env", "LANGUAGE=en", "LC_ALL=C.UTF-8", "topgrade", "--config", configFile.path))
+    addAll(listOf("env", "LANGUAGE=en", "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "topgrade", "--config", configFile.path))
+    // LANG as well as LC_ALL: snap, run through sudo, answers in the language of LANG
     // --no-tmux: with run_in_tmux in its config, topgrade would leave this process and its timeout
     addAll(listOf("--no-tmux", "--no-ask-retry", "--notify-end", "never", "--show-skipped"))
     if (dryRun) add("--dry-run")
@@ -181,6 +185,10 @@ private fun RunContext.recordTopgradeReport(report: TopgradeReport) {
 
 private fun RunContext.recordTopgradeExit(exitCode: Int, report: TopgradeReport, timeoutMinutes: Int) {
     val during = report.interruptedIn?.let { " during $it" }.orEmpty()
+    if (report.unreported.isNotEmpty()) {
+        val steps = report.unreported.joinToString(", ") { name -> name + report.details[name]?.let { " ($it)" }.orEmpty() }
+        summaryWarnings += "topgrade stopped before its summary, results to check in the log: $steps"
+    }
     when {
         exitCode == 124 -> {
             summaryFailed += "topgrade (timed out after ${timeoutMinutes}m$during)"

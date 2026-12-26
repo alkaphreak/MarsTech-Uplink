@@ -39,6 +39,8 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A topgrade run stopped before its summary lists the steps already done, and an up-to-date snap step is
+  recognised on a system set to another language (MARSTECH-992)
 - Self-update on Linux would have downloaded the macOS Intel binary and installed it over the running one:
   it now picks the binary of the running system, and skips on an architecture without a published binary (MARSTECH-992)
 - A missing KeeWeb source was reported as a failed backup when `cp` prints translated messages (MARSTECH-992)

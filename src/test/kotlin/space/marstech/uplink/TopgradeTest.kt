@@ -96,6 +96,10 @@ class TopgradeTest {
         assertEquals(listOf("topgrade (timed out after 240m during Node Package Manager)"), ctx.summaryFailed.toList())
         assertTrue(ctx.summaryUpdated.isEmpty())
         assertTrue(ctx.summaryWarnings.none { "root" in it })
+        assertTrue(
+            "topgrade stopped before its summary, results to check in the log: " +
+                "System update (1 upgraded, 2 held back), Snap (up to date), Firmware upgrades" in ctx.summaryWarnings
+        )
     }
 
     @Test
@@ -129,7 +133,7 @@ class TopgradeTest {
     fun `topgrade never prompts, and dry-run is passed on`() {
         val (_, runner) = run(ProcessResult(0, output), dryRun = true)
         val cmd = runner.calls.single { it.first() == "env" }
-        assertEquals(listOf("env", "LANGUAGE=en", "LC_ALL=C.UTF-8", "topgrade", "--config", config.path), cmd.take(6))
+        assertEquals(listOf("env", "LANGUAGE=en", "LANG=C.UTF-8", "LC_ALL=C.UTF-8", "topgrade", "--config", config.path), cmd.take(7))
         assertTrue(cmd.containsAll(listOf("--no-tmux", "--no-ask-retry", "--show-skipped", "--dry-run")))
         assertFalse(run(ProcessResult(0, output)).second.calls.any { "--dry-run" in it })
     }
