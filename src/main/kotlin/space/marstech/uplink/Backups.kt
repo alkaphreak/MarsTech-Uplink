@@ -74,9 +74,9 @@ private const val KEE_WEB_BACKUP = "KeeWeb backup"
 /** The database weighs about 1 MB: a copy still running after this is blocked, not slow. */
 internal const val KEE_WEB_COPY_TIMEOUT_S = 60L
 
-/** `cp: <path>: No such file` on macOS, `cp: cannot stat '<path>': No such file` with GNU cp. */
+/** `cp: <path>: No such file` on macOS, `cp: cannot stat '<path>': No such file` with GNU cp (`"<path>"` when it holds an apostrophe). */
 internal fun isMissingSource(cpOutput: String, path: String): Boolean =
-    "$path: No such file" in cpOutput || "$path': No such file" in cpOutput
+    listOf("", "'", "\"").any { quote -> "$path$quote: No such file" in cpOutput }
 
 internal fun pruneKeewebBackups(
     destDir: File,

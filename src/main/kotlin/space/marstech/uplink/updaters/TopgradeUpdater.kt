@@ -35,6 +35,8 @@ private val SNAP_REFRESHED = Regex("""^\S+ .*\bfrom .+ refreshed$""")
 private const val SUMMARY = "Summary"
 private const val SYSTEM = "System update"
 private const val SNAP = "Snap"
+/** Reason topgrade gives when a step needs sudo and none was found: the tool is there but was not updated. */
+private const val MISSING_SUDO = "Could not find sudo"
 private const val SECONDS_PER_DAY = 86_400L
 
 /** Parses the output of topgrade 18 (non-interactive, `LC_ALL=C.UTF-8`). */
@@ -49,11 +51,12 @@ internal fun parseTopgradeReport(output: String): TopgradeReport {
             sections.lastOrNull()?.third?.add(line)
         }
     }
-    val summary = sections.lastOrNull()?.takeIf { it.first == SUMMARY }
+    // Not always the last section: topgrade runs its post_commands, each with a heading, after the summary
+    val summary = sections.lastOrNull { it.first == SUMMARY }
 
     val durations = linkedMapOf<String, Long>()
     sections.zipWithNext { (name, start, _), (_, end, _) ->
-        if (start != null && end != null) {
+        if (start != null && end != null && name != SUMMARY) {
             // A run may cross midnight: the headings carry no date
             val seconds = Math.floorMod(Duration.between(start, end).seconds, SECONDS_PER_DAY)
             durations.merge(name, seconds, Long::plus)
@@ -129,7 +132,8 @@ fun RunContext.topgradeUpdate(
         stream = true,
         lineFilter = { line ->
             val step = STEP_RESULT.find(Config.stripAnsi(line))
-            step == null || step.groupValues[2] != "SKIPPED" || step.groupValues[1] in expectedSteps
+            step == null || step.groupValues[2] != "SKIPPED" || step.groupValues[1] in expectedSteps ||
+                step.groupValues[3] == MISSING_SUDO
         },
         closeStdin = true,
     )
@@ -149,7 +153,8 @@ fun RunContext.topgradeUpdate(
 /** [disabled] tools are turned off in topgrade as well: its own config adds to `--disable`, never replaces it. */
 internal fun topgradeCommand(configFile: File, disabled: Set<Tool>, dryRun: Boolean): List<String> = buildList {
     addAll(listOf("env", "LANGUAGE=en", "LC_ALL=C.UTF-8", "topgrade", "--config", configFile.path))
-    addAll(listOf("--no-ask-retry", "--notify-end", "never", "--show-skipped"))
+    // --no-tmux: with run_in_tmux in its config, topgrade would leave this process and its timeout
+    addAll(listOf("--no-tmux", "--no-ask-retry", "--notify-end", "never", "--show-skipped"))
     if (dryRun) add("--dry-run")
     val steps = disabled.mapNotNull { it.topgrade?.id }
     if (steps.isNotEmpty()) { add("--disable"); addAll(steps) }

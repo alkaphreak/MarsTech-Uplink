@@ -74,6 +74,14 @@ class TopgradeTest {
     }
 
     @Test
+    fun `post-commands run after the summary do not hide it`() {
+        val report = parseTopgradeReport("―― 10:00:00 - Summary ――\nSnap: OK\n―― 10:00:05 - Clean up ――\ndone\n")
+        assertEquals(listOf("Snap"), report.steps.map { it.name })
+        assertNull(report.interruptedIn)
+        assertTrue(report.durations.isEmpty())
+    }
+
+    @Test
     fun `refreshed snaps are counted`() {
         val report = parseTopgradeReport(
             "―― 10:00:00 - Snap ――\nfirefox 162.0.1-1 from Mozilla✓ refreshed\ncore24 20261106 from Canonical✓ refreshed\n" +
@@ -122,7 +130,7 @@ class TopgradeTest {
         val (_, runner) = run(ProcessResult(0, output), dryRun = true)
         val cmd = runner.calls.single { it.first() == "env" }
         assertEquals(listOf("env", "LANGUAGE=en", "LC_ALL=C.UTF-8", "topgrade", "--config", config.path), cmd.take(6))
-        assertTrue(cmd.containsAll(listOf("--no-ask-retry", "--show-skipped", "--dry-run")))
+        assertTrue(cmd.containsAll(listOf("--no-tmux", "--no-ask-retry", "--show-skipped", "--dry-run")))
         assertFalse(run(ProcessResult(0, output)).second.calls.any { "--dry-run" in it })
     }
 
@@ -135,13 +143,14 @@ class TopgradeTest {
 
     @Test
     fun `a system step topgrade could not run is a failure, not a silent skip`() {
-        val skipped = "―― 10:00:00 - Summary ――\nSystem update: SKIPPED: Could not find sudo\nSnap: SKIPPED: Could not find sudo\npipx: OK\n"
+        val skipped = "―― 10:00:00 - Summary ――\nSystem update: SKIPPED: Could not find sudo\nSnap: SKIPPED: Could not find sudo\n" +
+            "Flatpak: SKIPPED: Could not find sudo\nZed: SKIPPED: Cannot find \"zed\" in PATH\npipx: OK\n"
         val runner = FakeProcessRunner(responses = listOf(listOf("env") to ProcessResult(0, skipped)))
         val ctx = RunContext(processRunner = runner, os = Os.LINUX)
         ctx.toolsPresent = mapOf("topgrade" to true, "snap" to true)
         ctx.topgradeUpdate(config, noReboot)
         assertEquals(listOf("System update: skipped by topgrade (Could not find sudo)"), ctx.summaryFailed.toList())
-        assertEquals(listOf("Snap (Could not find sudo)"), ctx.summarySkipped.toList())
+        assertEquals(listOf("Snap (Could not find sudo)", "Flatpak (Could not find sudo)"), ctx.summarySkipped.toList())
     }
 
     @Test

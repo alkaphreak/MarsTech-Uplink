@@ -259,6 +259,8 @@ class BackupsTest {
         val path = "/home/me/KeeWeb/db.kdbx"
         assertTrue(isMissingSource("cp: $path: No such file or directory\n", path))
         assertTrue(isMissingSource("cp: cannot stat '$path': No such file or directory\n", path))
+        val quoted = "/home/me/John's db.kdbx"
+        assertTrue(isMissingSource("cp: cannot stat \"$quoted\": No such file or directory\n", quoted))
         assertFalse(isMissingSource("cp: cannot open '$path' for reading: Permission denied\n", path))
     }
 }
