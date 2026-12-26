@@ -8,7 +8,7 @@
 #   out/marstech-uplink-osx-x86_64.zip   — native binary, macOS Intel
 #   out/marstech-uplink-osx-aarch_64.zip — native binary, macOS Apple Silicon
 #   out/marstech-uplink-linux-x86_64.zip — native binary, Linux
-#   out/marstech-uplink.jar          — fat JAR (Java 21+ required)
+#   out/marstech-uplink.jar          — fat JAR (Java 25+ required)
 
 project:
   name: marstech-uplink
@@ -31,6 +31,9 @@ release:
     tagName: "v{{projectVersion}}"
     releaseName: "v{{projectVersion}}"
     overwrite: true
+    # Published as a pre-release, which selfUpdate() never sees, until its binaries are tested (AGENTS.md, Release)
+    prerelease:
+      enabled: true
     changelog:
       formatted: ALWAYS
       preset: conventional-commits

@@ -9,6 +9,10 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+---
+
+## [1.2.0] — 2026-12-26
+
 ### Added
 
 - Linux support (MARSTECH-992): on Linux, topgrade performs the updates (apt, snap, flatpak, SDKMAN, npm,
