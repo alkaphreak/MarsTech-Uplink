@@ -11,9 +11,12 @@ import space.marstech.uplink.captureOutput
 import space.marstech.uplink.runCaptured
 import space.marstech.uplink.section
 import java.io.File
+import java.security.MessageDigest
+import kotlin.io.path.createTempDirectory
 
 private const val GITHUB_OWNER = "Alkaphreak"
 private const val GITHUB_REPO  = "marstech-uplink"
+private const val CHECKSUMS_ASSET = "checksums_sha256.txt"
 
 fun RunContext.selfUpdate() {
     section("Self-update check")
@@ -74,8 +77,9 @@ fun RunContext.selfUpdate() {
     bufPrint("Updating ${Config.UPLINK_VERSION} → $latestVersion  [$arch / $assetName]")
     bufPrint("Install target  : $installPath")
 
-    val tmpZip = File(System.getProperty("java.io.tmpdir"), "marstech-uplink-update-$latestTag.zip")
-    val tmpDir = File(System.getProperty("java.io.tmpdir"), "marstech-uplink-update-$latestTag")
+    // A fresh private directory: nothing but the checked zip can end up in what gets installed.
+    val tmpDir = createTempDirectory("marstech-uplink-update-").toFile()
+    val tmpZip = File(tmpDir, assetName)
     try {
         bufPrint("Downloading $assetName...")
         val dlResult = runCaptured(
@@ -89,7 +93,14 @@ fun RunContext.selfUpdate() {
             return
         }
 
-        tmpDir.mkdirs()
+        val checksumProblem = releaseChecksumProblem(latestTag, assetName, tmpZip)
+        if (checksumProblem != null) {
+            bufPrint("${RED}$checksumProblem: keeping ${Config.UPLINK_VERSION}$RESET")
+            summaryFailed += "marstech-uplink self-update ($checksumProblem)"
+            return
+        }
+        bufPrint("SHA-256 checked against $CHECKSUMS_ASSET")
+
         val unzipResult = runCaptured("unzip", "-o", "-d", tmpDir.absolutePath, tmpZip.absolutePath)
         if (unzipResult.exitCode != 0) {
             bufPrint("${RED}Unzip failed$RESET")
@@ -118,10 +129,38 @@ fun RunContext.selfUpdate() {
         bufPrint("Restart your terminal for the new version to take effect.")
         summaryUpdated += "marstech-uplink ${Config.UPLINK_VERSION} → $latestVersion"
     } finally {
-        val _ = runCatching { tmpZip.delete() }
         val _ = runCatching { tmpDir.deleteRecursively() }
     }
 }
+
+/**
+ * Why [zip] must not be installed, null when its SHA-256 is the one the release publishes for [assetName].
+ * This catches a truncated or corrupted download, not a compromised release: both files come from it.
+ */
+internal fun RunContext.releaseChecksumProblem(tag: String, assetName: String, zip: File): String? {
+    val result = runCaptured(
+        "curl", "-fsSL", "--max-time", "30",
+        "https://github.com/$GITHUB_OWNER/$GITHUB_REPO/releases/download/$tag/$CHECKSUMS_ASSET",
+        timeoutSeconds = 40
+    )
+    if (result.exitCode != 0) {
+        if (result.output.isNotBlank()) bufPrint(result.output)
+        return "$CHECKSUMS_ASSET download failed, exit ${result.exitCode}"
+    }
+    val expected = publishedChecksum(result.output, assetName) ?: return "no checksum published for $assetName"
+    val actual = runCatching { sha256(zip) }.getOrElse { return "downloaded file unreadable" }
+    return if (actual == expected) null else "checksum mismatch"
+}
+
+/** SHA-256 of [assetName] in `sha256sum` output ([checksums]), lowercase, null when it is not listed. */
+internal fun publishedChecksum(checksums: String, assetName: String): String? =
+    checksums.lineSequence()
+        .map { it.trim().split(Regex("""\s+\*?"""), limit = 2) }
+        .firstOrNull { it.size == 2 && it[1] == assetName && Regex("[0-9a-fA-F]{64}").matches(it[0]) }
+        ?.first()?.lowercase()
+
+internal fun sha256(file: File): String =
+    MessageDigest.getInstance("SHA-256").digest(file.readBytes()).toHexString()
 
 /** Name of the native binary published for this system (its zip adds `.zip`), null when the release has none. */
 internal fun releaseBinaryName(os: Os, arch: String): String? = when (os) {

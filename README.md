@@ -63,7 +63,7 @@ marstech-uplink --help
 | `macos`      | macOS software updates                                                                  |
 | `mas`        | Mac App Store applications (macOS)                                                      |
 | `ohmyzsh`    | Oh My Zsh framework                                                                     |
-| `selfupdate` | Self-update — checks GitHub Releases and replaces the binary if a newer version exists |
+| `selfupdate` | Self-update — checks GitHub Releases and replaces the binary if a newer version exists, once its SHA-256 matches the published one |
 
 ## Linux
 
@@ -118,7 +118,7 @@ Preferred automated flow (SDKMAN bootstrap + build + install + smoke test):
 | Linux x86_64      | Native (x86_64)   | Supported    | Built on `ubuntu-latest` GitHub runner     |
 
 - The `build-install.sh` script always compiles a binary native to the machine it runs on.
-- Each release attaches `marstech-uplink-osx-x86_64.zip`, `marstech-uplink-osx-aarch_64.zip`, `marstech-uplink-linux-x86_64.zip` (the names `selfUpdate()` downloads) and `marstech-uplink.jar`.
+- Each release attaches `marstech-uplink-osx-x86_64.zip`, `marstech-uplink-osx-aarch_64.zip`, `marstech-uplink-linux-x86_64.zip` (the names `selfUpdate()` downloads), `marstech-uplink.jar` and `checksums_sha256.txt` (without it `selfUpdate()` refuses to install).
 - On Apple Silicon, always prefer a native `aarch64` build for best performance.
 - The fat JAR (`target/marstech-uplink.jar`, from `mvn package`) runs on macOS and Linux with Java 25+.
 
