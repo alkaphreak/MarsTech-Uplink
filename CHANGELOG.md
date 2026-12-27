@@ -9,6 +9,13 @@ Versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- Self-update installs a downloaded binary only when its SHA-256 matches the release's
+  `checksums_sha256.txt`; a mismatch, a missing entry or an unreachable checksum file keeps the installed
+  version and fails the run. Versions up to 1.2.0 lack this check, so they install the first release that
+  has it unchecked (MARSTECH-992)
+
 ---
 
 ## [1.2.0] — 2026-12-26
